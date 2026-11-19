@@ -244,6 +244,194 @@ def test_pictures(cli, samples, out):
         check("picture usage error, %s: exit 2" % what, code == 2 and d["error"]["code"] == "usage", d)
 
 
+class Server:
+    """glance-cli mcp driven over its stdin and stdout, as an MCP client would, one JSON message per line."""
+
+    def __init__(self, cli, *args, env=None):
+        import queue, threading
+        self.p = subprocess.Popen([cli.exe, "mcp"] + list(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=dict(cli.env, **(env or {})), creationflags=NO_WINDOW)
+        self.q, self.next = queue.Queue(), 0
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=lambda: self.p.stderr.read(), daemon=True).start()
+
+    def _read(self):
+        for line in self.p.stdout:
+            self.q.put(line)
+        self.q.put(None)
+
+    def send_raw(self, text):
+        self.p.stdin.write(text.encode("utf-8") + b"\n")
+        self.p.stdin.flush()
+
+    def send(self, method, params=None, notify=False, modern=False):
+        msg = {"jsonrpc": "2.0", "method": method}
+        if params is not None or modern:
+            msg["params"] = dict(params or {})
+        if modern:
+            msg["params"]["_meta"] = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {},
+                                      "io.modelcontextprotocol/clientInfo": {"name": "test_cli", "version": "1"}}
+        if not notify:
+            self.next += 1
+            msg["id"] = self.next
+        self.send_raw(json.dumps(msg))
+        return msg.get("id")
+
+    def read(self, timeout=120):
+        import queue
+        try:
+            line = self.q.get(timeout=timeout)
+        except queue.Empty:
+            return None
+        return json.loads(line) if line else None
+
+    def ask(self, method, params=None, modern=False, timeout=120):
+        rid = self.send(method, params, modern=modern)
+        while True:
+            m = self.read(timeout)
+            if m is None or m.get("id") == rid:
+                return m
+
+    def call(self, name, args, modern=False, timeout=180):
+        m = self.ask("tools/call", {"name": name, "arguments": args}, modern=modern, timeout=timeout)
+        r = (m or {}).get("result") or {}
+        text = next((c["text"] for c in r.get("content", []) if c["type"] == "text"), "{}")
+        images = [c for c in r.get("content", []) if c["type"] == "image"]
+        return m, r, json.loads(text), images
+
+    def close(self, timeout=10):
+        self.p.stdin.close()
+        try:
+            return self.p.wait(timeout)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return None
+
+
+def cli_processes(dist):
+    cmd = "@(Get-Process glance-cli -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '%s*' }).Count" % dist.replace("'", "''")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", cmd], capture_output=True, text=True, creationflags=NO_WINDOW)
+    return int(r.stdout.strip() or 0)
+
+
+def test_mcp(cli, samples, out, scratch):
+    import base64, io
+    from PIL import Image
+    S = lambda n: os.path.join(samples, n)
+    saved = os.path.join(out, "mcp-saved")
+    srv = Server(cli, "--output-dir", saved, "--read-root", samples, "--read-root", scratch)
+
+    # ── The older protocol revisions: initialize first ──
+    m = srv.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test_cli", "version": "1"}})
+    r = m and m.get("result") or {}
+    check("mcp initialize: the client's revision, tools, server info", r.get("protocolVersion") == "2025-06-18" and "tools" in r.get("capabilities", {})
+          and r.get("serverInfo", {}).get("name") == "glance" and len(r.get("instructions", "")) > 100, m)
+    m = srv.ask("initialize", {"protocolVersion": "1999-01-01", "capabilities": {}, "clientInfo": {"name": "old", "version": "1"}})
+    check("mcp initialize with an unknown revision: offers 2025-11-25", m["result"]["protocolVersion"] == "2025-11-25", m)
+    srv.send("notifications/initialized", notify=True)
+    m = srv.ask("tools/list")
+    tools = {t["name"]: t for t in m["result"]["tools"]}
+    check("mcp tools/list: the tools, each described with a schema", set(tools) >= {"model_facts", "model_pictures"}
+          and all(len(t["description"]) > 200 and t["inputSchema"]["type"] == "object" and t["inputSchema"]["required"] for t in tools.values()), list(tools))
+    check("mcp tools/list (older revision): no resultType", "resultType" not in m["result"])
+    check("mcp ping", srv.ask("ping").get("result") == {})
+
+    # ── Each tool ──
+    m, r, d, imgs = srv.call("model_facts", {"paths": [S("plate-holes.stl")], "material": "aluminum"})
+    g = sorted(d.get("holes", {}).get("groups", []), key=lambda x: x["diameter_mm"])
+    check("mcp model_facts: the plate's numbers", r.get("isError") is False and near(d["size_mm"]["x"], 80, 1e-3) and len(g) == 2
+          and near(g[0]["diameter_mm"], 8, 0.01) and near(g[1]["diameter_mm"], 12, 0.01) and d["weight"]["material"] == "aluminum" and not imgs, r)
+    m, r, d, imgs = srv.call("model_facts", {"paths": [samples]})
+    check("mcp model_facts on a folder: a result per file", r.get("isError") is False and d["count"] >= 20 and d["failed"] == 0, (d.get("count"), d.get("failed")))
+    m, r, d, imgs = srv.call("model_pictures", {"path": S("plate-holes.stl"), "views": ["front", "top"], "width": 400, "height": 300})
+    sizes_ = [Image.open(io.BytesIO(base64.b64decode(i["data"]))).size for i in imgs]
+    check("mcp model_pictures: two PNG images of the asked size", r.get("isError") is False and len(imgs) == 2 and all(i["mimeType"] == "image/png" for i in imgs)
+          and sizes_ == [(400, 300), (400, 300)], (r.get("isError"), sizes_))
+    check("mcp model_pictures: the text says what each picture shows, without the bytes", [p["view"] for p in d["pictures"]] == ["front", "top"]
+          and "png_base64" not in json.dumps(d) and d["pictures"][1]["up"] == "+Y")
+    m, r, d, imgs = srv.call("model_pictures", {"path": S("plate-holes.stl"), "sheet": True})
+    check("mcp model_pictures sheet: one 1600 x 600 image", len(imgs) == 1 and Image.open(io.BytesIO(base64.b64decode(imgs[0]["data"]))).size == (1600, 600))
+    print("    sheet as an MCP image: %d KB of base64" % (len(imgs[0]["data"]) // 1024))
+    m, r, d, imgs = srv.call("model_pictures", {"path": S("plate-holes.stl"), "section_axis": "x", "section_at_mm": 20, "views": ["right"], "save_as": "plate-cut"})
+    target = os.path.join(saved, "plate-cut.png")
+    check("mcp save_as: written in the output folder, and shown", r.get("isError") is False and os.path.exists(target) and d["pictures"][0]["path"] == target and len(imgs) == 1, d)
+    m, r, d, imgs = srv.call("model_pictures", {"path": S("plate-holes.stl"), "save_as": "quiet.png", "return_images": False})
+    check("mcp save_as with return_images false: path only", r.get("isError") is False and not imgs and os.path.exists(os.path.join(saved, "quiet.png")))
+
+    # ── Mistakes and refusals: tool errors the model can act on ──
+    for args, code, what in [
+            ({"path": S("plate-holes.stl"), "save_as": "..\\escape.png"}, "invalid_arguments", "save_as with a folder in it"),
+            ({"path": S("plate-holes.stl"), "save_as": "C:\\Windows\\x.png"}, "invalid_arguments", "save_as with a full path"),
+            ({"path": "plate-holes.stl"}, "invalid_arguments", "a relative path"),
+            ({"path": os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "win.ini")}, "invalid_arguments", "a file outside the read roots"),
+            ({"path": S("nope.stl")}, "not_found", "a missing file"),
+            ({"path": S("plate-holes.stl"), "views": ["sideways"]}, "usage", "an unknown view"),
+            ({"path": S("plate-holes.stl"), "section_at_mm": 3}, "invalid_arguments", "a section without an axis"),
+            ({}, "invalid_arguments", "no path")]:
+        m, r, d, imgs = srv.call("model_pictures", args)
+        check("mcp refuses %s: isError, code %s" % (what, code), r.get("isError") is True and d.get("error", {}).get("code") == code, d)
+    check("mcp: nothing written outside the output folder", not os.path.exists(os.path.join(out, "escape.png")) and sorted(os.listdir(saved)) == ["plate-cut.png", "quiet.png"], os.listdir(saved))
+    broken = os.path.join(scratch, "mcp-broken.step")
+    open(broken, "wb").write(b"ISO-10303-21;\nnot really\n")
+    m, r, d, imgs = srv.call("model_facts", {"paths": [broken]})
+    check("mcp broken STEP: isError, unreadable", r.get("isError") is True and d["error"]["code"] == "unreadable", d)
+    m = srv.ask("tools/call", {"name": "make_coffee", "arguments": {}})
+    check("mcp unknown tool: JSON-RPC error -32602", m.get("error", {}).get("code") == -32602, m)
+    srv.send_raw("{this is not json")
+    m = srv.read()
+    check("mcp malformed JSON: -32700 with a null id", m.get("error", {}).get("code") == -32700 and m.get("id") is None, m)
+    srv.send_raw("[1, 2, 3]")
+    m = srv.read()
+    check("mcp not a request object: -32600", m.get("error", {}).get("code") == -32600, m)
+    m = srv.ask("resources/read", {"uri": "file:///x"})
+    check("mcp unknown method: -32601", m.get("error", {}).get("code") == -32601, m)
+
+    # ── The current revision, 2026-07-28: no handshake, _meta on every request ──
+    m = srv.ask("server/discover", modern=True)
+    r = m.get("result", {})
+    check("mcp server/discover: 2026-07-28, complete, server info", r.get("supportedVersions") == ["2026-07-28"] and r.get("resultType") == "complete"
+          and r.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {}).get("name") == "glance" and "tools" in r.get("capabilities", {}), m)
+    m = srv.ask("tools/list", modern=True)
+    check("mcp tools/list (2026-07-28): resultType, ttlMs, cacheScope", m["result"].get("resultType") == "complete" and m["result"].get("ttlMs", 0) > 0 and m["result"].get("cacheScope") == "public")
+    m, r, d, imgs = srv.call("model_facts", {"paths": [S("rounded-cube.step")]}, modern=True)
+    check("mcp tools/call (2026-07-28): a STEP file's facts", r.get("resultType") == "complete" and r.get("isError") is False and near(d["size_mm"]["x"], 10, 1e-3), r)
+    srv.send_raw(json.dumps({"jsonrpc": "2.0", "id": 900, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2030-01-01", "io.modelcontextprotocol/clientCapabilities": {}}}}))
+    m = srv.read()
+    check("mcp unsupported revision: -32022 listing 2026-07-28", m.get("id") == 900 and m.get("error", {}).get("code") == -32022 and m["error"]["data"]["supported"] == ["2026-07-28"], m)
+    srv.send_raw(json.dumps({"jsonrpc": "2.0", "id": 901, "method": "tools/list", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}}))
+    m = srv.read()
+    check("mcp request without clientCapabilities: -32602", m.get("id") == 901 and m.get("error", {}).get("code") == -32602, m)
+    code = srv.close()
+    check("mcp: exits when stdin closes", code == 0, code)
+
+    # ── A file that hangs, one that crashes, and a cancelled call: the server stays up and leaves nothing running ──
+    misbehave = os.path.join(scratch, "misbehave.stl")
+    shutil.copy(S("plate-holes.stl"), misbehave)
+    srv = Server(cli, "--timeout", "2", env={"GLANCE_TEST_CLI": "hang"})
+    srv.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+    t = time.perf_counter()
+    m, r, d, imgs = srv.call("model_facts", {"paths": [misbehave]})
+    check("mcp hanging file: isError timeout, within the limit", r.get("isError") is True and d["error"]["code"] == "timeout" and time.perf_counter() - t < 20, (d, time.perf_counter() - t))
+    rid = srv.send("tools/call", {"name": "model_facts", "arguments": {"paths": [misbehave]}})
+    time.sleep(0.5)
+    srv.send("notifications/cancelled", {"requestId": rid, "reason": "test"}, notify=True)
+    m = srv.ask("ping", timeout=10)
+    check("mcp cancelled call: the server answers the next request", m is not None and m.get("result") == {}, m)
+    late = srv.read(timeout=4)
+    check("mcp cancelled call: never answered", late is None, late)
+    time.sleep(0.5)
+    left = cli_processes(os.path.dirname(cli.exe))
+    check("mcp cancelled call: its process is gone (only the server is left)", left == 1, left)
+    srv.close()
+    srv = Server(cli, env={"GLANCE_TEST_CLI": "crash"})
+    m, r, d, imgs = srv.call("model_facts", {"paths": [misbehave]}, modern=True)
+    check("mcp crashing reader: isError, the server carries on", r.get("isError") is True and d["error"]["code"] in ("crashed", "out_of_memory")
+          and srv.ask("server/discover", modern=True).get("result") is not None, d)
+    srv.close()
+    time.sleep(0.5)
+    check("mcp: no glance-cli process left behind", cli_processes(os.path.dirname(cli.exe)) == 0)
+
+
 def main():
     dist, samples, out = (os.path.abspath(a) for a in sys.argv[1:4])
     if os.path.exists(out):
@@ -251,11 +439,13 @@ def main():
     scratch = os.path.join(out, "scratch")
     os.makedirs(scratch)
     cli = Cli(dist, out)
-    parts = sys.argv[4].split(",") if len(sys.argv) > 4 else ["facts", "pictures"]
+    parts = sys.argv[4].split(",") if len(sys.argv) > 4 else ["facts", "pictures", "mcp"]
     if "facts" in parts:
         test_facts(cli, samples, scratch)
     if "pictures" in parts:
         test_pictures(cli, samples, out)
+    if "mcp" in parts:
+        test_mcp(cli, samples, out, scratch)
     failed = [n for n, ok in results if not ok]
     print("\n%d checks, %d failed" % (len(results), len(failed)))
     for n in failed:

@@ -102,23 +102,43 @@ internal sealed class Canvas(int width, int height)
     {
         bool opaque = true;
         for (long d = 3; d < Px.Length && opaque; d += 4) opaque = Px[d] == 255;
-        int ch = opaque ? 3 : 4;
-        byte[] raw = new byte[(long)Height * (Width * ch + 1)];
+        int ch = opaque ? 3 : 4, stride = Width * ch;
+        byte[] raw = new byte[(long)Height * (stride + 1)];
+        byte[] prev = new byte[stride], line = new byte[stride], best = new byte[stride], trial = new byte[stride];
         long o = 0;
         for (int y = 0; y < Height; y++)
         {
-            raw[o++] = 0;                                   // no filter
+            int q = 0;
             for (int x = 0; x < Width; x++)
             {
                 long s = ((long)y * Width + x) * 4;
                 int a = Px[s + 3];
-                if (opaque) { raw[o++] = Px[s + 2]; raw[o++] = Px[s + 1]; raw[o++] = Px[s]; continue; }
-                if (a == 0) { o += 4; continue; }
-                raw[o++] = (byte)Math.Min(255, (Px[s + 2] * 255 + a / 2) / a);
-                raw[o++] = (byte)Math.Min(255, (Px[s + 1] * 255 + a / 2) / a);
-                raw[o++] = (byte)Math.Min(255, (Px[s] * 255 + a / 2) / a);
-                raw[o++] = (byte)a;
+                if (opaque) { line[q++] = Px[s + 2]; line[q++] = Px[s + 1]; line[q++] = Px[s]; continue; }
+                if (a == 0) { line[q++] = 0; line[q++] = 0; line[q++] = 0; line[q++] = 0; continue; }
+                line[q++] = (byte)Math.Min(255, (Px[s + 2] * 255 + a / 2) / a);
+                line[q++] = (byte)Math.Min(255, (Px[s + 1] * 255 + a / 2) / a);
+                line[q++] = (byte)Math.Min(255, (Px[s] * 255 + a / 2) / a);
+                line[q++] = (byte)a;
             }
+            // Each row with the PNG filter that leaves the smallest numbers (the usual heuristic): pictures of parts
+            // are mostly flat colour, which the filters turn into runs of zeros.
+            long bestSum = long.MaxValue; byte bestType = 0;
+            for (byte type = 0; type < 5; type++)
+            {
+                long sum = 0;
+                for (int i = 0; i < stride; i++)
+                {
+                    int left = i >= ch ? line[i - ch] : 0, up = prev[i], ul = i >= ch ? prev[i - ch] : 0;
+                    int pred = type switch { 0 => 0, 1 => left, 2 => up, 3 => (left + up) >> 1, _ => Paeth(left, up, ul) };
+                    byte v = (byte)(line[i] - pred);
+                    trial[i] = v;
+                    sum += v < 128 ? v : 256 - v;
+                }
+                if (sum < bestSum) { bestSum = sum; bestType = type; (best, trial) = (trial, best); }
+            }
+            raw[o++] = bestType;
+            best.CopyTo(raw, o); o += stride;
+            (prev, line) = (line, prev);
         }
 
         var png = new MemoryStream();
@@ -128,10 +148,16 @@ internal sealed class Canvas(int width, int height)
         head[8] = 8; head[9] = (byte)(opaque ? 2 : 6);           // 8 bits per channel; RGB or RGBA
         Chunk(png, "IHDR", head);
         var z = new MemoryStream();
-        using (var zs = new ZLibStream(z, CompressionLevel.Fastest, true)) zs.Write(raw);
+        using (var zs = new ZLibStream(z, CompressionLevel.Optimal, true)) zs.Write(raw);
         Chunk(png, "IDAT", z.ToArray());
         Chunk(png, "IEND", []);
         return png.ToArray();
+    }
+
+    static int Paeth(int a, int b, int c)
+    {
+        int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
     }
 
     static void BE(byte[] b, int at, uint v) { b[at] = (byte)(v >> 24); b[at + 1] = (byte)(v >> 16); b[at + 2] = (byte)(v >> 8); b[at + 3] = (byte)v; }

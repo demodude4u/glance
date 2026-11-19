@@ -16,7 +16,7 @@ internal static unsafe class Runner
 
     public readonly record struct Result(int Exit, byte[] Output, bool Killed, double Ms);
 
-    public static Result Run(IEnumerable<string> args, int timeoutMs)
+    public static Result Run(IEnumerable<string> args, int timeoutMs, CancellationToken cancel = default)
     {
         // The glance-cli.exe in the Glance folder (fixed at start): after an update has moved this running copy aside
         // (ThumbFiles.Free), the new version answers.
@@ -39,7 +39,8 @@ internal static unsafe class Runner
             var output = new MemoryStream();
             var copy = proc.StandardOutput.BaseStream.CopyToAsync(output);
             var err = proc.StandardError.ReadToEndAsync();                  // drained so the child never blocks on it
-            bool done = proc.WaitForExit(timeoutMs);
+            bool done;
+            while (!(done = proc.WaitForExit(50)) && !cancel.IsCancellationRequested && Stopwatch.GetElapsedTime(t0).TotalMilliseconds < timeoutMs) { }
             if (!done) { try { proc.Kill(true); } catch { } proc.WaitForExit(5000); }
             copy.Wait(5000);
             return new Result(done ? proc.ExitCode : Cli.ExitTimeout, output.ToArray(), !done, Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
