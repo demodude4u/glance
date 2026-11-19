@@ -53,6 +53,18 @@ internal static partial class Mcp
 
     static void Log(string s) { try { Console.Error.WriteLine(s); } catch { } }
 
+    static readonly string? _trace = Environment.GetEnvironmentVariable("GLANCE_MCP_LOG");
+
+    /// <summary>GLANCE_MCP_LOG names a file that gets one line per request: the method, and the revision it came under. For finding out what a client speaks.</summary>
+    static void Trace(string method, JsonElement p)
+    {
+        if (_trace == null) return;
+        string era = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("_meta", out var meta) && meta.ValueKind == JsonValueKind.Object
+            && meta.TryGetProperty("io.modelcontextprotocol/protocolVersion", out var v) ? v.ToString()
+            : method == "initialize" && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("protocolVersion", out var iv) ? "initialize " + iv : "-";
+        try { lock (_out) File.AppendAllText(_trace, $"{DateTime.Now:HH:mm:ss.fff} {method} {era}\n"); } catch { }
+    }
+
     // ───────────────────────── Messages ─────────────────────────
 
     static Task? Handle(string line)
@@ -71,6 +83,7 @@ internal static partial class Mcp
         string method = me.GetString()!;
         JsonElement? id = m.TryGetProperty("id", out var ie) ? ie.Clone() : null;
         JsonElement p = m.TryGetProperty("params", out var pe) && pe.ValueKind == JsonValueKind.Object ? pe.Clone() : default;
+        Trace(method, p);
 
         if (id == null)                                         // a notification: never answered
         {

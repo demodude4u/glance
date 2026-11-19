@@ -41,7 +41,8 @@ internal static partial class Cli
             "facts" => FactsCommand(o),
             "picture" => PictureCommand(o),
             "compare" => CompareCommand(o),
-            _ => throw new CliError("usage", $"Unknown command \"{args[0]}\".", ExitUsage, "Commands: facts, picture, compare, describe, mcp, help, version."),
+            "mcp-setup" => McpSetup(o),
+            _ => throw new CliError("usage", $"Unknown command \"{args[0]}\".", ExitUsage, "Commands: facts, picture, compare, describe, mcp, mcp-setup, help, version."),
         };
     }
 

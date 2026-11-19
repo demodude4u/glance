@@ -291,10 +291,24 @@ def test_compare(cli, samples, out):
     r = subprocess.run([cli.exe, "help"], capture_output=True, env=cli.env, creationflags=NO_WINDOW)
     check("help: text with every command", r.returncode == 0 and all(c in r.stdout.decode() for c in ("facts", "picture", "compare", "describe", "mcp")))
     code, d, _, _ = cli.run("describe")
-    check("describe: every command, option, code and material", code == 0 and [c["name"] for c in d["commands"]] == ["facts", "picture", "compare", "describe", "mcp"]
+    check("describe: every command, option, code and material", code == 0 and [c["name"] for c in d["commands"]] == ["facts", "picture", "compare", "describe", "mcp", "mcp-setup"]
           and "units" in d["options"] and d["exit_codes"]["5"] and "timeout" in d["error_codes"] and len(d["materials_g_per_cm3"]) == 12)
     code, d, _, _ = cli.run("version")
     check("version", code == 0 and d["version"])
+    code, d, _, _ = cli.run("mcp-setup")
+    market = os.path.join(os.path.dirname(cli.exe), "claude")
+    check("mcp-setup: commands with this copy's path, for both apps", code == 0 and d["glance_cli"] == cli.exe and cli.exe in d["claude_code"]["server_only"]
+          and d["claude_desktop"]["entry"]["glance"]["command"] == cli.exe and d["claude_desktop"]["entry"]["glance"]["args"] == ["mcp"]
+          and (not os.path.isdir(market) or market in d["claude_code"]["plugin_commands"][0]), d)
+    if os.path.isdir(market):
+        mk = json.load(open(os.path.join(market, ".claude-plugin", "marketplace.json"), encoding="utf-8-sig"))
+        pj = json.load(open(os.path.join(market, "glance", ".claude-plugin", "plugin.json"), encoding="utf-8-sig"))
+        mc = json.load(open(os.path.join(market, "glance", ".mcp.json"), encoding="utf-8-sig"))
+        code, v, _, _ = cli.run("version")
+        check("shipped plugin: a marketplace with the plugin in a subfolder, stamped with Glance's version",
+              mk["plugins"][0]["source"] == "./glance" and mk["plugins"][0]["name"] == "glance" and v["version"].startswith(pj["version"])
+              and os.path.exists(os.path.join(market, "glance", "skills", "glance", "SKILL.md"))
+              and mc["mcpServers"]["glance"]["command"].endswith("/Programs/Glance/glance-cli.exe"), (mk, pj))
 
 
 class Server:

@@ -240,6 +240,77 @@ has no picture, create an empty file `%LOCALAPPDATA%\Glance\thumbnails.log`: fro
 it per thumbnail, with the reason. To switch thumbnails off or on later, run the installer again with the box
 as you want it.
 
+### Command line and MCP (for assistants and scripts)
+
+`glance-cli.exe`, in the same folder as Glance, answers the questions an engineer asks of a part with no window:
+the numbers as JSON and pictures as PNG. It uses the viewer's own readers, analysis, hole finder and stock size, so
+its answers are the Details card's. An AI assistant can use it directly, or through the MCP server it contains.
+
+```powershell
+$g = "$env:LOCALAPPDATA\Programs\Glance\glance-cli.exe"
+& $g facts bracket.step --material aluminum          # size, units, stock, area, volume, weight, every hole
+& $g picture bracket.step --sheet --background white --out views.png       # seven labelled views in one image
+& $g picture plate.stl --section z@0.5 --view top --out cut.png             # a section: the cut face hatched amber
+& $g compare rev-a.stl rev-b.stl --out diff.png      # the numbers side by side, holes matched, an overlay picture
+& $g facts "C:\Parts" --recursive --compact          # a folder: one result per file
+& $g describe                                        # every command, option, output field and error code
+```
+
+- **Every number names its unit**: lengths in millimeters along the file's own axes (`size_mm`, `diameter_mm`),
+  `_mm2`, `_mm3`, grams. `units` says what one unit in the file means and how that was decided: stated by the
+  file, assumed from its size (STL, OBJ, PLY), the user's choice in the viewer, or `--units` on the command line.
+- **Holes**: diameter, depth and count per size, and each hole's centre, axis and two end points.
+- **Pictures**: the viewer's named views (iso, front, back, left, right, top, bottom) at any size up to 2048
+  pixels, transparent or on a plain background, shaded with edge lines or without, a section across X, Y or Z, and
+  a contact sheet of several views. Each picture says which of the file's axes run right and up in it. They are
+  drawn by the same software rasterizer as the Explorer thumbnails, so they need no graphics driver, no window and
+  no desktop.
+- **Compare**: size, stock, area, volume, weight, triangles and holes of two files with the change; whether they are
+  in the same place, and a warning when one is the other in the wrong units; holes matched one to one (same, only
+  in the first, only in the second, depth changed); and a picture of both from one camera, blue where only the
+  first has a surface, amber where only the second has, grey where both do. It is the viewer's overlay rule done on
+  the processor, so like the overlay it compares what is visible from that view.
+- **Problems are answers too**: `{"ok": false, "error": {"code", "message", "hint"}}` and an exit code by kind (2
+  usage, 3 file missing or unreadable, 4 too large, 5 out of time, 6 some of several failed).
+- Several files or a folder are read one at a time, each in a child process with a time and memory limit, so a
+  damaged or enormous file is one failed result and the rest still come.
+
+**Connecting it to Claude.** `glance-cli mcp-setup` prints the exact commands for this PC (it finds the copy of
+Claude Code that the desktop app bundles, and the desktop app's settings file) and runs none of them. All of them
+change only your own settings and need no administrator.
+
+- *Claude Code, with the plugin (recommended)*: the plugin carries the MCP server and a short skill that tells the
+  assistant when to use Glance and how to read its answers (units that were assumed, holes, watertightness). It
+  ships inside Glance as a local marketplace, so no network is needed:
+
+  ```powershell
+  claude plugin marketplace add "$env:LOCALAPPDATA\Programs\Glance\claude" --scope user
+  claude plugin install glance@glance --scope user
+  ```
+
+  After a Glance update: `claude plugin marketplace update glance`, then `claude plugin update glance@glance --scope user`.
+- *Claude Code, the server only*: `claude mcp add --scope user glance -- "$env:LOCALAPPDATA\Programs\Glance\glance-cli.exe" mcp`.
+- *Claude desktop app*: Settings > Developer > Edit Config, and add under `"mcpServers"`:
+  `"glance": { "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Glance\\glance-cli.exe", "args": ["mcp"] }`,
+  then quit and restart the app.
+
+The installer does not do this itself. Those settings belong to Claude's apps, which change under their own
+command line; an installer that also runs silently as an update is the wrong thing to be editing them. The path
+`%LOCALAPPDATA%\Programs\Glance` never changes, so a registration survives every update; an MCP server left running
+during an update keeps working (the installer moves the running `glance-cli.exe` aside and the next call runs the
+new one).
+
+**The MCP server** (`glance-cli mcp`) has three tools, `model_facts`, `model_pictures` and `compare_models`, whose
+descriptions are written for the assistant that reads them; pictures come back as images. It is written by hand
+(there is no SDK here) and speaks both eras of the protocol, because Claude's apps use either: revision 2026-07-28
+(no handshake, `server/discover`, the version in every request's `_meta`) and the `initialize` handshake of
+2025-11-25 back to 2024-11-05. It is safe to leave running: every call runs in its own child process with the same
+limits as above (120 s, 512 MB files, 4 GB memory; `--timeout`, `--max-mb`, `--max-memory-mb`), a cancelled call is
+stopped, and it writes nothing at all unless started with `--output-dir <folder>`, when `save_as` may put pictures
+there and nowhere else. `--read-root <folder>` (repeatable) limits what it may read. The one other write is
+Glance's own STEP cache in `%LOCALAPPDATA%\Glance`, exactly as when the viewer opens the file. `GLANCE_MCP_LOG=<file>`
+logs each request's method and protocol revision.
+
 ## Install
 
 Give people one file, `Glance.Setup.exe` from the [latest release](https://github.com/demodude4u/glance/releases/latest) (about 23 MB; built here as `dist\Glance Setup.exe`). Running it shows three boxes, all ticked:
@@ -286,8 +357,10 @@ publish a release in the repository can publish an update.
 ## Releasing
 
 1. Set the new number in `src\Directory.Build.props` (the only place it lives) and add a section to `CHANGELOG.md`.
-2. Commit, then run `.\build.ps1` so the build carries that commit's id, and run the four test suites
-   (`tools\hidden_test.py`, `tools\hidden_setup.py`, `tools\hidden_update.py`, `tools\hidden_thumbs.py`).
+2. Commit, then run `.\build.ps1` so the build carries that commit's id, and run the five test suites
+   (`tools\hidden_test.py`, `tools\hidden_setup.py`, `tools\hidden_update.py`, `tools\hidden_thumbs.py`,
+   `tools\test_cli.py`). The Claude Code plugin takes its version from Glance's, so a release is always a new
+   plugin version, which Claude Code needs in order to take up a changed plugin.
    No test can make Explorer itself show a thumbnail: after a change to the thumbnail code or its registration,
    install the build on a real desktop and look at a folder of models before publishing.
 3. Tag the commit `vX.Y.Z` and push the branch and the tag.
@@ -335,6 +408,9 @@ Not shipped: a software OpenGL fallback. Glance needs a graphics driver with Ope
 | `src\StepNative` | `glance-step.exe`: C++ on OpenCascade. Reads STEP/IGES, tessellates in parallel, writes a packed mesh. Runs as a separate process so a bad CAD file can never take the viewer down. |
 | `src\ThumbShell` | `GlanceThumbs.dll` (1 MB): the thumbnail handler Windows loads, C# compiled ahead-of-time to a native DLL with its COM objects laid out by hand. One class per file format, registered for the current user and left to run in Windows' own thumbnail process, never inside Explorer. It reads no model: it copies the stream Windows hands it into shared memory, starts the helper in a job (memory limit, time limit, dies with its parent) and turns the pixels that come back into a bitmap. |
 | `src\Thumb` | `glance-thumb.exe` (2.4 MB): draws one thumbnail and exits. The viewer's own readers and edge analysis, compiled in from `src\Glance`, and a small software rasterizer that repeats the viewer's default view and lighting (`Raster.cs`). No graphics driver and no window, so it gives the same picture on every PC. |
+| `src\Cli` | `glance-cli.exe`: the command line and MCP server (Command line and MCP, above). A console program that links the viewer's readers, `Analysis.cs`, `Inspect.cs` and `Facts.cs` and the thumbnail rasterizer, and adds the commands, a PNG writer and the protocol. Batches and MCP calls run each file in a child copy of itself inside a job. The viewer never starts it. |
+| `plugins\glance` | The Claude Code plugin: the `glance` skill and the MCP server entry. `.claude-plugin\marketplace.json` at the top makes this checkout a marketplace for development; the build copies the plugin into `dist\Glance\claude` as a marketplace of its own, stamped with Glance's version. |
+| `tools\test_cli.py` | Tests of `glance-cli`: the known numbers of the samples, every format, pictures checked pixel by pixel, compare, broken, oversized, hanging, crashing and memory-hungry files, and the MCP server driven as a client in both protocol eras. No window is involved. |
 | `tools\build_step.py` | Builds the reader and ships only the 25 OpenCascade DLLs it needs. The codec, font and VR libraries the official build imports but the reader never calls are replaced with tiny stand-in DLLs. |
 | `tools\hidden_test.py` | End-to-end test on a hidden desktop: opens every format, then drives one window with real mouse and keyboard messages and checks the result. |
 | `tools\hidden_thumbs.py` | Thumbnail test. A stand-in for Windows' thumbnail process (`tools\thumb_host.py`) loads the handler through its class factory and asks for pictures of every format at every size, of damaged and oversized files, and with a helper made to hang, crash or eat memory; saves every picture and prints the time each took. `tools\hidden_setup.py` adds the registered side: it asks the shell for the handler of a file and gets a picture through it. |

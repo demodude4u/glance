@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "glance": {
+      "command": "${LOCALAPPDATA}/Programs/Glance/glance-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}

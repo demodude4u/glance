@@ -2,6 +2,27 @@
 
 The version number lives in `src\Directory.Build.props`. Each release is tagged `vX.Y.Z` in git.
 
+## Unreleased
+
+- **Glance for assistants and scripts: `glance-cli.exe`.** A command line beside Glance that answers with no window:
+  `facts` (format, units and how they were decided, size, stock size, area, volume, watertight, weight in a
+  material, and every hole with its diameter, depth, centre and axis), `picture` (the named views, any size,
+  transparent or plain background, with or without edge lines, a section cut, and a contact sheet of several views
+  in one image), `compare` (two revisions side by side with the change, whether they are in the same place, holes
+  matched one to one, and a picture coloured by what is only in the first, only in the second, or in both), for one
+  file, several, or a folder. Everything is JSON with the unit in every key, and a problem is JSON too, with a code
+  and a hint. `describe` lists every command and output field for a program to read.
+- **An MCP server for Claude and other assistants**: `glance-cli mcp`, with the tools `model_facts`,
+  `model_pictures` and `compare_models`; pictures come back as images. It speaks MCP revision 2026-07-28 and the
+  older `initialize` revisions, so both kinds of Claude Code client connect. It writes nothing unless given an
+  output folder, can be held to reading certain folders, and runs every call in its own process with time and
+  memory limits.
+- **A Claude Code plugin** ships inside Glance (`claude` folder): the MCP server plus a skill that tells the
+  assistant when to use Glance and how to read its answers. `glance-cli mcp-setup` prints the commands that connect
+  it to Claude Code or the Claude desktop app on this PC; nothing is registered by the installer.
+- An update no longer fails when `glance-cli.exe` is running (for example as an assistant's MCP server): the
+  running copy is moved aside and keeps working.
+
 ## 1.7.0 (2026-11-19)
 
 - **Reload when the file changes.** Save the file again from your CAD program and the open window shows the new

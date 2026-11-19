@@ -16,6 +16,8 @@ internal static partial class Cli
           glance-cli describe                         every command, option and output as JSON
           glance-cli mcp [--output-dir <folder>] [--read-root <folder>]...
                                                      the same as a Model Context Protocol server (stdio)
+          glance-cli mcp-setup                        the commands that connect it to Claude Code and
+                                                     the Claude desktop app (prints them, runs nothing)
           glance-cli version | help
 
         Several files or folders (facts, picture) are read one at a time in child processes:
@@ -125,6 +127,8 @@ internal static partial class Cli
             Command(w, "mcp", "glance-cli mcp [--output-dir <folder>] [--read-root <folder>]... [--timeout <s>] [--max-mb <MB>]",
                 "A Model Context Protocol server on stdin/stdout with the tools model_facts, model_pictures and compare_models. Protocol revisions 2026-07-28 and 2025-11-25 back to 2024-11-05.",
                 ["output-dir", "read-root", "timeout", "max-mb", "max-memory-mb"], "JSON-RPC 2.0, one message per line");
+            Command(w, "mcp-setup", "glance-cli mcp-setup", "Prints the commands and settings that connect this copy to Claude Code and the Claude desktop app. Runs and writes nothing.", ["compact"],
+                """{"ok": true, "command": "mcp-setup", "glance_cli", "claude_code": {"claude_exe", "plugin_commands": [string], "after_a_glance_update": [string], "server_only", "server_only_with_saving", "check"}, "claude_desktop": {"config_file", "config_exists", "how", "entry": {"glance": {"command", "args"}}}}""");
             w.WriteEndArray();
 
             w.WriteStartObject("options");

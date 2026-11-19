@@ -1,0 +1,12 @@
+{
+  "name": "glance",
+  "owner": { "name": "Glance" },
+  "description": "Glance's Claude Code plugin: the glance skill and the Glance MCP server.",
+  "plugins": [
+    {
+      "name": "glance",
+      "source": "./plugins/glance",
+      "description": "Facts and pictures of 3D model files from the Glance viewer, with no window."
+    }
+  ]
+}
