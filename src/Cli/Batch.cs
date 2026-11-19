@@ -28,7 +28,7 @@ internal static partial class Cli
         {
             var args = new List<string> { command, file };
             foreach (string r in o.Raw) if (!r.StartsWith("--out=", StringComparison.OrdinalIgnoreCase)) args.Add(r);
-            if (outDir != null) args.Add("--out=" + Path.Combine(outDir, Path.GetFileNameWithoutExtension(file) + ".png"));
+            if (outDir != null) args.Add("--out=" + outDir);                    // each file's pictures go in as <model>-<view>.png
             args.Add("--compact");
             var run = Runner.Run(args, o.TimeoutMs + 10_000);
             JsonDocument doc = Runner.Answer(run, file, o.TimeoutMs);

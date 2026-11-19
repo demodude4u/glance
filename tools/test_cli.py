@@ -159,6 +159,91 @@ def test_facts(cli, samples, scratch):
           and d["results"][0]["ok"] and d["results"][0]["weight"]["material"] == "steel" and d["results"][1]["error"]["code"] == "not_found", d)
 
 
+def opaque_box(img):
+    """The box around everything drawn (alpha above a quarter), as (x0, y0, x1, y1)."""
+    return img.getchannel("A").point(lambda a: 255 if a > 64 else 0).getbbox()
+
+
+def amber(img):
+    return sum(1 for r, g, b, *a in img.getdata() if r > 200 and 140 < g < 220 and b < 90 and (not a or a[0] > 200))
+
+
+def test_pictures(cli, samples, out):
+    from PIL import Image
+    S = lambda n: os.path.join(samples, n)
+    pics = os.path.join(out, "pics")
+    os.makedirs(pics, exist_ok=True)
+    P = lambda n: os.path.join(pics, n)
+
+    # ── The plate from the front and the top, transparent ──
+    code, d, ms, raw = cli.run("picture", S("plate-holes.stl"), "--view", "front,top", "--size", "800x600", "--out", P("plate.png"))
+    check("picture: exit 0, two pictures", code == 0 and d["ok"] and len(d["pictures"]) == 2, raw[:300])
+    front, top = d["pictures"]
+    check("picture: front view names its axes", front["view"] == "front" and front["right"] == "+X" and front["up"] == "+Z" and front["looking_toward"] == "+Y", front)
+    check("picture: top view names its axes", top["right"] == "+X" and top["up"] == "+Y" and top["looking_toward"] == "-Z", top)
+    img = Image.open(front["path"]).convert("RGBA")
+    check("picture: 800 x 600 as asked", img.size == (800, 600), img.size)
+    check("picture: transparent background", img.getpixel((2, 2))[3] == 0 and img.getpixel((797, 597))[3] == 0)
+    x0, y0, x1, y1 = opaque_box(img)
+    check("picture: front of an 80 x 10 plate is about 8 : 1", 6.5 < (x1 - x0) / (y1 - y0) < 9.5, (x0, y0, x1, y1))
+    check("picture: the part is centred with a margin", abs((x0 + x1) / 2 - 400) < 6 and x0 >= 25 and x1 <= 775, (x0, x1))
+    img = Image.open(top["path"]).convert("RGBA")
+    x0, y0, x1, y1 = opaque_box(img)
+    at = lambda x, y: (int(x0 + (x1 - x0) * x / 80), int(y1 - (y1 - y0) * y / 50))
+    check("picture: top view, see-through at the 12 mm hole (20, 25)", img.getpixel(at(20, 25))[3] == 0, img.getpixel(at(20, 25)))
+    check("picture: top view, see-through at the 8 mm hole (60, 25)", img.getpixel(at(60, 25))[3] == 0, img.getpixel(at(60, 25)))
+    check("picture: top view, solid between them (40, 25)", img.getpixel(at(40, 25))[3] == 255, img.getpixel(at(40, 25)))
+    print("    picture, two views of plate-holes.stl: %.0f ms" % ms)
+
+    # ── Background, style ──
+    code, d, _, _ = cli.run("picture", S("plate-holes.stl"), "--view", "iso", "--background", "white", "--out", P("plate-white.png"))
+    img = Image.open(d["pictures"][0]["path"])
+    check("picture: --background white is opaque white", img.mode == "RGB" and img.getpixel((1, 1)) == (255, 255, 255), (img.mode, img.getpixel((1, 1))))
+    code, d, _, _ = cli.run("picture", S("plate-holes.stl"), "--view", "iso", "--background", "#203040", "--out", P("plate-blue.png"))
+    img2 = Image.open(d["pictures"][0]["path"]).convert("RGB")
+    check("picture: --background #203040", img2.getpixel((1, 1)) == (0x20, 0x30, 0x40), img2.getpixel((1, 1)))
+    code, d, _, _ = cli.run("picture", S("plate-holes.stl"), "--view", "iso", "--background", "white", "--style", "shaded", "--out", P("plate-shaded.png"))
+    img3 = Image.open(d["pictures"][0]["path"]).convert("RGB")
+    lines = sum(1 for a, b in zip(img.convert("RGB").getdata(), img3.getdata()) if sum(a) + 60 < sum(b))
+    check("picture: --style edges darkens the edges that --style shaded leaves out", lines > 1000, lines)
+
+    # ── Section ──
+    code, d, _, raw = cli.run("picture", S("plate-holes.stl"), "--section", "x@0.25", "--background", "white", "--out", P("plate-section.png"))
+    check("section: iso and the view facing the cut", code == 0 and [p["view"] for p in d["pictures"]] == ["iso", "right"], raw[:300])
+    check("section: reported in mm", d["section"]["axis"] == "X" and near(d["section"]["at_mm"], 20, 1e-3) and d["section"]["kept"] == "X <= 20 mm", d["section"])
+    img = Image.open(d["pictures"][1]["path"]).convert("RGB")
+    check("section: the cut face shows, hatched amber", amber(img) > 20000, amber(img))
+    w, h = img.size
+    cx = [x for x in range(w) if img.getpixel((x, h // 2)) != (255, 255, 255)]
+    check("section: through the 12 mm hole, the hole's wall is in the middle of the cut", cx and amber(img.crop((w // 2 - 5, h // 2 - 5, w // 2 + 5, h // 2 + 5))) == 0, len(cx))
+    code, d, _, _ = cli.run("picture", S("plate-holes.stl"), "--section", "z=5", "--flip", "--view", "bottom", "--out", P("plate-flip.png"))
+    check("section: --flip keeps the other side", code == 0 and d["section"]["kept"] == "Z >= 5 mm" and amber(Image.open(d["pictures"][0]["path"]).convert("RGBA")) > 20000)
+
+    # ── Contact sheet ──
+    code, d, ms, _ = cli.run("picture", S("plate-holes.stl"), "--sheet", "--background", "white", "--out", P("plate-sheet.png"))
+    sh = d["pictures"][0]
+    check("sheet: seven views, four to a row", code == 0 and sh["view"] == "sheet" and len(sh["cells"]) == 7 and (sh["width"], sh["height"]) == (1600, 600), (sh["width"], sh["height"]))
+    check("sheet: the file is that size", Image.open(sh["path"]).size == (1600, 600))
+    print("    sheet of seven views: %.0f ms" % ms)
+    code, d, _, _ = cli.run("picture", S("vase.obj"), "--view", "front", "--out", P("vase.png"))
+    check("Y-up file: front view has +Y up", d["pictures"][0]["up"] == "+Y" and d["pictures"][0]["right"] == "+X", d["pictures"][0])
+
+    # ── Inline, several files, problems ──
+    code, d, _, _ = cli.run("picture", S("knot.stl"), "--view", "top", "--size", "200", "--out", "-")
+    import base64, io
+    png = base64.b64decode(d["pictures"][0]["png_base64"])
+    check("picture --out -: the PNG comes back in the JSON", png[:8] == b"\x89PNG\r\n\x1a\n" and Image.open(io.BytesIO(png)).size == (200, 200) and "path" not in d["pictures"][0])
+    folder = os.path.join(pics, "several")
+    code, d, _, _ = cli.run("picture", S("plate-holes.stl"), S("knot.stl"), S("rounded-cube.step"), "--view", "iso", "--size", "300x200", "--out", folder)
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    check("several files: one picture each in the folder", code == 0 and d["count"] == 3 and names == ["knot-iso.png", "plate-holes-iso.png", "rounded-cube-iso.png"], names)
+    for args, what in [(["--view", "sideways"], "unknown view"), (["--section", "z=500"], "section misses the part"), (["--size", "5000"], "too large a picture"),
+                       (["--background", "plaid"], "unknown background"), ([], "no --out")]:
+        a = ["picture", S("plate-holes.stl")] + args + ([] if what == "no --out" else ["--out", P("x.png")])
+        code, d, _, _ = cli.run(*a)
+        check("picture usage error, %s: exit 2" % what, code == 2 and d["error"]["code"] == "usage", d)
+
+
 def main():
     dist, samples, out = (os.path.abspath(a) for a in sys.argv[1:4])
     if os.path.exists(out):
@@ -166,7 +251,11 @@ def main():
     scratch = os.path.join(out, "scratch")
     os.makedirs(scratch)
     cli = Cli(dist, out)
-    test_facts(cli, samples, scratch)
+    parts = sys.argv[4].split(",") if len(sys.argv) > 4 else ["facts", "pictures"]
+    if "facts" in parts:
+        test_facts(cli, samples, scratch)
+    if "pictures" in parts:
+        test_pictures(cli, samples, out)
     failed = [n for n, ok in results if not ok]
     print("\n%d checks, %d failed" % (len(results), len(failed)))
     for n in failed:
