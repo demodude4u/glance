@@ -170,27 +170,8 @@ internal static unsafe partial class App
         float da = (aMax - aMin).Length(), db = (bMax - bMin).Length();
         _cmpDiag = MathF.Max((Vector3.Max(aMax, bMax) - Vector3.Min(aMin, bMin)).Length(), 1e-6f);
         _cmpApart = ((bMin + bMax) * 0.5f - (aMin + aMax) * 0.5f).Length();
-        float shared = 1, eps = MathF.Max(da, db) * 1e-4f;
-        for (int i = 0; i < 3; i++)
-        {
-            float lo = MathF.Max(Axis(aMin, i), Axis(bMin, i)), hi = MathF.Min(Axis(aMax, i), Axis(bMax, i));
-            float small = MathF.Min(Axis(aMax, i) - Axis(aMin, i), Axis(bMax, i) - Axis(bMin, i));
-            if (small <= eps) { if (hi - lo < -eps) shared = 0; }           // flat this way: touching is enough
-            else shared *= Math.Clamp((hi - lo) / small, 0, 1);
-        }
-        _cmpAligned = shared >= 0.5f;
-
-        // One of them a tidy unit factor larger than the other is far more often a units mix-up than a real change.
-        _cmpUnitNote = null;
-        if (da > 0 && db > 0)
-        {
-            float ratio = db / da;
-            foreach (float k in (ReadOnlySpan<float>)[25.4f, 10f, 1000f])
-            {
-                if (MathF.Abs(ratio / k - 1) < 0.02f) _cmpUnitNote = $"2 is about {k:0.#} times the size of 1: one of them may be in the wrong units.";
-                else if (MathF.Abs(ratio * k - 1) < 0.02f) _cmpUnitNote = $"1 is about {k:0.#} times the size of 2: one of them may be in the wrong units.";
-            }
-        }
+        _cmpAligned = Facts.SharedFraction(aMin, aMax, bMin, bMax) >= 0.5f;          // shared with glance-cli compare
+        _cmpUnitNote = Facts.UnitMixUp(da, db, "1", "2");
     }
 
     static float Axis(Vector3 v, int i) => i == 0 ? v.X : i == 1 ? v.Y : v.Z;

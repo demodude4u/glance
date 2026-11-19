@@ -237,10 +237,15 @@ internal static partial class Mcp
             Collect(root, images);
             // Pictures saved with save_as are shown as well, unless return_images is false.
             bool show = !(args.ValueKind == JsonValueKind.Object && args.TryGetProperty("return_images", out var ri) && ri.ValueKind == JsonValueKind.False);
-            if (show && _o.OutputDir != null && root.TryGetProperty("pictures", out var pics) && pics.ValueKind == JsonValueKind.Array)
-                foreach (var pic in pics.EnumerateArray())
+            if (show && _o.OutputDir != null)
+            {
+                var made = new List<JsonElement>();
+                if (root.TryGetProperty("pictures", out var pics) && pics.ValueKind == JsonValueKind.Array) made.AddRange(pics.EnumerateArray());
+                if (root.TryGetProperty("picture", out var one) && one.ValueKind == JsonValueKind.Object) made.Add(one);
+                foreach (var pic in made)
                     if (pic.TryGetProperty("path", out var pp) && pp.GetString() is string saved && Model.Inside(saved, _o.OutputDir) && File.Exists(saved))
                         images.Add(Convert.ToBase64String(File.ReadAllBytes(saved)));
+            }
             if (!show) images.Clear();
             string text = Encoding.UTF8.GetString(Cli.Json(w => { foreach (var prop in root.EnumerateObject()) { w.WritePropertyName(prop.Name); Strip(prop.Value, w); } }, true));
             Result(id, modern, w =>
@@ -359,28 +364,49 @@ internal static partial class Mcp
                 if (w > 0 || h > 0) cli.Add($"--size={(w > 0 ? w : Bool("sheet") ? 400 : 800)}x{(h > 0 ? h : Bool("sheet") ? 300 : 600)}");
                 cli.Add("--background=" + (Has("background") ? Str("background") : "white"));
                 if (Has("style")) cli.Add("--style=" + Str("style"));
-                if (Has("section_axis"))
-                {
-                    string axis = Str("section_axis").ToLowerInvariant();
-                    if (Has("section_at_mm") && Has("section_at_fraction")) throw new Bad("Give section_at_mm or section_at_fraction, not both.");
-                    string at = Has("section_at_mm") ? "=" + Inv(Number("section_at_mm", -1e9, 1e9)) : Has("section_at_fraction") ? "@" + Inv(Number("section_at_fraction", 0, 1)) : "";
-                    cli.Add("--section=" + axis + at);
-                    if (Bool("section_flip")) cli.Add("--flip");
-                }
-                else if (Has("section_at_mm") || Has("section_at_fraction") || Has("section_flip")) throw new Bad("A section needs section_axis (x, y or z).");
-                if (Has("save_as"))
-                {
-                    if (_o.OutputDir == null) throw new Bad("This server was started without --output-dir, so it saves nothing; leave out save_as and the pictures come back in the answer.");
-                    string file = Str("save_as");
-                    if (file.Length == 0 || file.IndexOfAny(['\\', '/', ':']) >= 0 || file.Contains("..") || file.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
-                        throw new Bad("\"save_as\" must be a plain file name such as bracket-front.png; it is saved in " + _o.OutputDir + ".");
-                    if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) file += ".png";
-                    cli.Add("--out=" + System.IO.Path.Combine(_o.OutputDir, file));
-                    cli.Add("--output-dir=" + _o.OutputDir);
-                }
-                else cli.Add("--out=-");
+                Section();
+                Out();
                 break;
             }
+            case "compare_models":
+            {
+                cli.Add("compare"); cli.Add(Path("first")); cli.Add(Path("second"));
+                Common();
+                if (Has("view")) cli.Add("--view=" + Str("view"));
+                int w = Has("width") ? (int)Number("width", 64, 2048) : 800, h = Has("height") ? (int)Number("height", 64, 2048) : 600;
+                cli.Add($"--size={w}x{h}");
+                cli.Add("--background=white");
+                Section();
+                if (!Has("picture") || Bool("picture")) Out();
+                else if (Has("save_as")) throw new Bad("save_as saves the picture; it cannot be given with picture false.");
+                break;
+            }
+        }
+
+        void Section()
+        {
+            if (Has("section_axis"))
+            {
+                string axis = Str("section_axis").ToLowerInvariant();
+                if (Has("section_at_mm") && Has("section_at_fraction")) throw new Bad("Give section_at_mm or section_at_fraction, not both.");
+                string at = Has("section_at_mm") ? "=" + Inv(Number("section_at_mm", -1e9, 1e9)) : Has("section_at_fraction") ? "@" + Inv(Number("section_at_fraction", 0, 1)) : "";
+                cli.Add("--section=" + axis + at);
+                if (Bool("section_flip")) cli.Add("--flip");
+            }
+            else if (Has("section_at_mm") || Has("section_at_fraction") || Has("section_flip")) throw new Bad("A section needs section_axis (x, y or z).");
+        }
+
+        // Pictures come back in the answer (--out -), or are saved in the output folder and read back from there.
+        void Out()
+        {
+            if (!Has("save_as")) { cli.Add("--out=-"); return; }
+            if (_o.OutputDir == null) throw new Bad("This server was started without --output-dir, so it saves nothing; leave out save_as and the pictures come back in the answer.");
+            string file = Str("save_as");
+            if (file.Length == 0 || file.IndexOfAny(['\\', '/', ':']) >= 0 || file.Contains("..") || file.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+                throw new Bad("\"save_as\" must be a plain file name such as bracket-front.png; it is saved in " + _o.OutputDir + ".");
+            if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) file += ".png";
+            cli.Add("--out=" + System.IO.Path.Combine(_o.OutputDir, file));
+            cli.Add("--output-dir=" + _o.OutputDir);
         }
         cli.Add("--timeout=" + Inv(_o.TimeoutMs / 1000.0));
         cli.Add("--max-mb=" + Inv(_o.MaxBytes / 1048576.0));

@@ -40,6 +40,42 @@ internal static class Facts
     /// <summary>Weight in grams of a volume in mm³ at a density in g/cm³.</summary>
     public static double Grams(double mm3, double density) => mm3 / 1000.0 * density;
 
+    // ───────────────────────── Two models (compare) ─────────────────────────
+
+    /// <summary>
+    /// How much two boxes overlap, as a fraction of the smaller one along each axis, multiplied together: 1 when one
+    /// lies inside the other, 0 when they are apart. Two revisions are "in the same place" from 0.5 up. Nothing is
+    /// moved to make them fit: a part that grew on one side has a different centre, so lining up centres or corners
+    /// would invent differences that are not there. The viewer's compare and glance-cli compare both judge by this.
+    /// </summary>
+    public static float SharedFraction(Vector3 aMin, Vector3 aMax, Vector3 bMin, Vector3 bMax)
+    {
+        float da = (aMax - aMin).Length(), db = (bMax - bMin).Length();
+        float shared = 1, eps = MathF.Max(da, db) * 1e-4f;
+        for (int i = 0; i < 3; i++)
+        {
+            float lo = MathF.Max(aMin[i], bMin[i]), hi = MathF.Min(aMax[i], bMax[i]);
+            float small = MathF.Min(aMax[i] - aMin[i], bMax[i] - bMin[i]);
+            if (small <= eps) { if (hi - lo < -eps) shared = 0; }           // flat this way: touching is enough
+            else shared *= Math.Clamp((hi - lo) / small, 0, 1);
+        }
+        return shared;
+    }
+
+    /// <summary>One of two models a tidy unit factor larger than the other is far more often a units mix-up than a real change.</summary>
+    public static string? UnitMixUp(float diagA, float diagB, string a, string b)
+    {
+        if (!(diagA > 0 && diagB > 0)) return null;
+        string? note = null;
+        float ratio = diagB / diagA;
+        foreach (float k in (ReadOnlySpan<float>)[25.4f, 10f, 1000f])
+        {
+            if (MathF.Abs(ratio / k - 1) < 0.02f) note = $"{b} is about {k:0.#} times the size of {a}: one of them may be in the wrong units.";
+            else if (MathF.Abs(ratio * k - 1) < 0.02f) note = $"{a} is about {k:0.#} times the size of {b}: one of them may be in the wrong units.";
+        }
+        return note;
+    }
+
     public static PartFacts Compute(Mesh m)
     {
         var f = new PartFacts();

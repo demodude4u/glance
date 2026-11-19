@@ -260,8 +260,10 @@ internal static unsafe class Raster
         // is as near as the tolerance at this sample or one beside it (the two are rarely cut into triangles alike).
         Vector3 Agreement(int l, long at)
         {
+            // On a steep surface neighbouring samples differ in depth by more than the tolerance; when the other model's
+            // surface around this sample lies both in front of and behind this one, the two cross here: the same surface.
             Layer other = layers[1 - l];
-            float mine = 1 / zb[at];
+            float mine = 1 / zb[at], lo = float.MaxValue, hi = float.MinValue;
             long row = at / W, col = at % W;
             for (long dj = -1; dj <= 1; dj++)
             for (long di = -1; di <= 1; di++)
@@ -269,8 +271,12 @@ internal static unsafe class Raster
                 long r2 = row + dj, c2 = col + di;
                 if (r2 < 0 || r2 >= H || c2 < 0 || c2 >= W) continue;
                 float z = other.Zb[r2 * W + c2];
-                if (z > 0 && MathF.Abs(1 / z - mine) <= shot.Tolerance) return Shared;
+                if (!(z > 0)) continue;
+                float d = 1 / z;
+                if (MathF.Abs(d - mine) <= shot.Tolerance) return Shared;
+                lo = MathF.Min(lo, d); hi = MathF.Max(hi, d);
             }
+            if (lo < mine && hi > mine && hi - lo < shot.Tolerance * 20) return Shared;
             return l == 0 ? FirstOnly : SecondOnly;
         }
 

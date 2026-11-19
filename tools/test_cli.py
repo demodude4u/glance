@@ -244,6 +244,59 @@ def test_pictures(cli, samples, out):
         check("picture usage error, %s: exit 2" % what, code == 2 and d["error"]["code"] == "usage", d)
 
 
+def test_compare(cli, samples, out):
+    from PIL import Image
+    S = lambda n: os.path.join(samples, n)
+    P = lambda n: os.path.join(out, "pics", n)
+    os.makedirs(os.path.join(out, "pics"), exist_ok=True)
+    row = lambda d, q: next(r for r in d["rows"] if r["quantity"] == q)
+
+    # plate-rev-b: 6 mm deeper towards +Y, the 12 mm hole untouched, the 8 mm hole now 10 mm. Volume 38,369 -> 42,885.
+    for second, axes in (("plate-rev-b.stl", "file"), ("plate-rev-b.glb", "z_up")):
+        code, d, ms, raw = cli.run("compare", S("plate-holes.stl"), S(second), "--material", "steel", "--out", P("cmp-%s.png" % second))
+        ok = code == 0 and d and d["ok"]
+        check("compare plate / %s: exit 0" % second, ok, raw[:300])
+        if not ok:
+            continue
+        check("compare %s: frame %s" % (second, axes), d["axes"] == axes, d["axes"])
+        check("compare %s: 6 mm deeper in Y, nothing else in size" % second, row(d, "size_y_mm")["change"] == 6 and row(d, "size_x_mm")["same"] and row(d, "size_z_mm")["same"],
+              [(r["quantity"], r.get("change")) for r in d["rows"][:3]])
+        v = row(d, "volume_mm3")
+        check("compare %s: volume 38,369 -> 42,885 mm3" % second, near(v["first"], 38369, 2) and near(v["second"], 42885, 2) and near(v["change_percent"], 11.77, 0.05), v)
+        check("compare %s: weight row in steel" % second, near(row(d, "weight_g")["change"], v["change"] / 1000 * 7.85, 0.01))
+        h = d["holes"]
+        check("compare %s: 12 mm hole the same, 8 mm gone, 10 mm new" % second, h["same"] == 1 and [x["diameter_mm"] for x in h["only_in_first"]] == [8]
+              and [x["diameter_mm"] for x in h["only_in_second"]] == [10] and all(near(a, b, 0.01) for a, b in zip(h["only_in_second"][0]["center_mm"], (60, 25, 5))), h)
+        check("compare %s: in the same place" % second, d["placement"]["same_place"] and "units_warning" not in d["placement"], d["placement"])
+        img = Image.open(d["picture"]["path"]).convert("RGB")
+        px = list(img.getdata())
+        blue = sum(1 for r, g, b in px if b > 150 and r < 80)
+        amber_ = sum(1 for r, g, b in px if r > 200 and 140 < g < 220 and b < 90)
+        check("compare %s: the picture shows the removed hole in blue and the new strip in amber" % second, blue > 500 and amber_ > 2000, (blue, amber_))
+    print("    compare of two plates with a picture: %.0f ms" % ms)
+
+    code, d, _, _ = cli.run("compare", S("plate-holes.stl"), S("plate-moved.stl"))
+    check("compare moved plate: not in the same place, 300 mm apart, no picture asked", code == 0 and not d["placement"]["same_place"]
+          and near(d["placement"]["centers_apart_mm"], 300, 1e-3) and "picture" not in d, d["placement"])
+    code, d, _, _ = cli.run("compare", S("plate-holes.stl"), S("plate-wrong-units.stl"))
+    check("compare wrong units: a 25.4 warning", "25.4" in d["placement"].get("units_warning", ""), d["placement"])
+    code, d, _, _ = cli.run("compare", S("plate-holes.stl"), S("plate-holes.stl"))
+    check("compare a file with itself: every row the same, every hole the same", all(r.get("same") for r in d["rows"]) and d["holes"]["same"] == 2 and not d["holes"]["only_in_first"])
+    code, d, _, _ = cli.run("compare", S("plate-holes.stl"))
+    check("compare with one file: usage error", code == 2 and d["error"]["code"] == "usage")
+    code, d, _, _ = cli.run("compare", S("plate-holes.stl"), S("nope.stl"))
+    check("compare with a missing file: exit 3 naming it", code == 3 and d["error"]["code"] == "not_found" and d["error"]["file"].endswith("nope.stl"), d)
+
+    # ── Describing itself ──
+    r = subprocess.run([cli.exe, "help"], capture_output=True, env=cli.env, creationflags=NO_WINDOW)
+    check("help: text with every command", r.returncode == 0 and all(c in r.stdout.decode() for c in ("facts", "picture", "compare", "describe", "mcp")))
+    code, d, _, _ = cli.run("describe")
+    check("describe: every command, option, code and material", code == 0 and [c["name"] for c in d["commands"]] == ["facts", "picture", "compare", "describe", "mcp"]
+          and "units" in d["options"] and d["exit_codes"]["5"] and "timeout" in d["error_codes"] and len(d["materials_g_per_cm3"]) == 12)
+    code, d, _, _ = cli.run("version")
+    check("version", code == 0 and d["version"])
+
+
 class Server:
     """glance-cli mcp driven over its stdin and stdout, as an MCP client would, one JSON message per line."""
 
@@ -331,7 +384,7 @@ def test_mcp(cli, samples, out, scratch):
     srv.send("notifications/initialized", notify=True)
     m = srv.ask("tools/list")
     tools = {t["name"]: t for t in m["result"]["tools"]}
-    check("mcp tools/list: the tools, each described with a schema", set(tools) >= {"model_facts", "model_pictures"}
+    check("mcp tools/list: the tools, each described with a schema", set(tools) == {"model_facts", "model_pictures", "compare_models"}
           and all(len(t["description"]) > 200 and t["inputSchema"]["type"] == "object" and t["inputSchema"]["required"] for t in tools.values()), list(tools))
     check("mcp tools/list (older revision): no resultType", "resultType" not in m["result"])
     check("mcp ping", srv.ask("ping").get("result") == {})
@@ -352,6 +405,11 @@ def test_mcp(cli, samples, out, scratch):
     m, r, d, imgs = srv.call("model_pictures", {"path": S("plate-holes.stl"), "sheet": True})
     check("mcp model_pictures sheet: one 1600 x 600 image", len(imgs) == 1 and Image.open(io.BytesIO(base64.b64decode(imgs[0]["data"]))).size == (1600, 600))
     print("    sheet as an MCP image: %d KB of base64" % (len(imgs[0]["data"]) // 1024))
+    m, r, d, imgs = srv.call("compare_models", {"first": S("plate-holes.stl"), "second": S("plate-rev-b.glb"), "width": 600, "height": 400})
+    check("mcp compare_models: rows, holes and one overlay image", r.get("isError") is False and len(imgs) == 1 and d["holes"]["same"] == 1
+          and Image.open(io.BytesIO(base64.b64decode(imgs[0]["data"]))).size == (600, 400) and "png_base64" not in json.dumps(d), (r.get("isError"), d.get("holes")))
+    m, r, d, imgs = srv.call("compare_models", {"first": S("plate-holes.stl"), "second": S("plate-rev-b.stl"), "picture": False})
+    check("mcp compare_models without a picture: numbers only", r.get("isError") is False and not imgs and "picture" not in d)
     m, r, d, imgs = srv.call("model_pictures", {"path": S("plate-holes.stl"), "section_axis": "x", "section_at_mm": 20, "views": ["right"], "save_as": "plate-cut"})
     target = os.path.join(saved, "plate-cut.png")
     check("mcp save_as: written in the output folder, and shown", r.get("isError") is False and os.path.exists(target) and d["pictures"][0]["path"] == target and len(imgs) == 1, d)
@@ -439,11 +497,13 @@ def main():
     scratch = os.path.join(out, "scratch")
     os.makedirs(scratch)
     cli = Cli(dist, out)
-    parts = sys.argv[4].split(",") if len(sys.argv) > 4 else ["facts", "pictures", "mcp"]
+    parts = sys.argv[4].split(",") if len(sys.argv) > 4 else ["facts", "pictures", "compare", "mcp"]
     if "facts" in parts:
         test_facts(cli, samples, scratch)
     if "pictures" in parts:
         test_pictures(cli, samples, out)
+    if "compare" in parts:
+        test_compare(cli, samples, out)
     if "mcp" in parts:
         test_mcp(cli, samples, out, scratch)
     failed = [n for n, ok in results if not ok]

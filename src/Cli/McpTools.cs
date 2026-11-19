@@ -12,7 +12,7 @@ internal static partial class Mcp
         + "All lengths are millimeters along the file's own axes. STL, OBJ and PLY files carry no units: check units.source and units.how_decided, "
         + "and pass units when the guess is wrong. Paths must be full paths. A STEP or IGES file takes a second or more the first time (it is converted and cached).";
 
-    static readonly string[] ToolNames = ["model_facts", "model_pictures"];
+    static readonly string[] ToolNames = ["model_facts", "model_pictures", "compare_models"];
 
     static readonly JsonDocument Tools = JsonDocument.Parse("""
     [
@@ -58,6 +58,32 @@ internal static partial class Mcp
             "return_images": { "type": "boolean", "description": "With save_as: false returns only the paths, not the images (default true)." }
           },
           "required": ["path"],
+          "additionalProperties": false
+        },
+        "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+      },
+      {
+        "name": "compare_models",
+        "title": "Compare two revisions of a model",
+        "description": "Compare two 3D model files, usually two revisions of one part (any mix of STL, OBJ, 3MF, PLY, glTF, GLB, STEP, IGES). Returns JSON rows of size, stock size, area, volume, weight, triangle and hole counts for the first and second file with the change (second minus first) and its percentage; whether the two are in the same place as the files stand (nothing is moved to line them up) and a warning when one looks like the other in the wrong units; and the holes matched one to one: the same, only in the first (removed or moved), only in the second (added or moved), and those whose depth changed. With picture (default true) it also returns one image of both drawn together: blue where only the first has a surface, amber where only the second has one, grey where both do. The picture compares what is visible from its view; ask for another view when a change could be hidden.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "first": { "type": "string", "description": "Full path of the first (older) model file." },
+            "second": { "type": "string", "description": "Full path of the second (newer) model file." },
+            "picture": { "type": "boolean", "description": "Return the overlay picture (default true)." },
+            "view": { "type": "string", "enum": ["iso", "front", "back", "left", "right", "top", "bottom"], "description": "The picture's view (default iso)." },
+            "width": { "type": "integer", "minimum": 64, "maximum": 2048, "description": "Picture width in pixels (default 800)." },
+            "height": { "type": "integer", "minimum": 64, "maximum": 2048, "description": "Picture height in pixels (default 600)." },
+            "section_axis": { "type": "string", "enum": ["x", "y", "z"], "description": "Cut both with one plane square to this axis of the first file, to compare inside." },
+            "section_at_mm": { "type": "number", "description": "Where the cut is, in millimeters along section_axis." },
+            "section_at_fraction": { "type": "number", "minimum": 0, "maximum": 1, "description": "Where the cut is, as a fraction of the first part's extent (default 0.5)." },
+            "material": { "type": "string", "enum": ["aluminum", "steel", "stainless", "brass", "copper", "titanium", "abs", "pla", "petg", "nylon", "acetal", "polycarbonate"], "description": "Add a weight row in this material." },
+            "density_g_per_cm3": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Add a weight row at this density." },
+            "units": { "type": "string", "enum": ["mm", "in", "cm", "m", "ft"], "description": "What one unit means in both files, when Glance's reading is wrong." },
+            "save_as": { "type": "string", "description": "Also save the picture under this plain file name in the server's --output-dir folder." }
+          },
+          "required": ["first", "second"],
           "additionalProperties": false
         },
         "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
