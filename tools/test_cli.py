@@ -144,6 +144,10 @@ def test_facts(cli, samples, scratch):
     code, d, ms, _ = cli.run("facts", misbehave, S("plate-holes.stl"), "--max-memory-mb", "512", env={"GLANCE_TEST_CLI": "memory"})
     check("batch: a reader that eats memory is stopped at the limit", code == 6 and d["results"][0]["error"]["code"] in ("out_of_memory", "crashed") and d["results"][1]["ok"], d)
     print("    memory hog stopped after %.0f ms" % ms)
+    code, d, _, raw = cli.run("facts", S("plate-holes.stl"), "--material", "cheese", "--compact")
+    check("usage error with --compact: one line", code == 2 and raw.strip().count(b"\n") == 0, raw)
+    code, d, _, raw = cli.run("picture", S("plate-holes.stl"), "--view", "top", "--out", os.path.join(scratch, "one.png"), "--compact")
+    check("picture JSON names each key once", raw.count(b'"view"') == 1, raw[:400])
     for args, what in [(["facts", S("plate-holes.stl"), "--bogus", "1"], "unknown option"), (["facts", S("plate-holes.stl"), "--material", "cheese"], "unknown material"),
                        (["frobnicate"], "unknown command"), (["facts"], "no file"), (["facts", S("plate-holes.stl"), "--units", "furlong"], "bad unit")]:
         code, d, _, _ = cli.run(*args)

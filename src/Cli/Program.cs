@@ -30,6 +30,7 @@ internal static partial class Cli
     static int Run(string[] args)
     {
         if (args.Length == 0 || args[0] is "help" or "--help" or "-h" or "/?") { Console.Out.Write(HelpText()); Console.Out.Flush(); return ExitOk; }
+        _compact |= Array.Exists(args, a => a.Equals("--compact", StringComparison.OrdinalIgnoreCase));      // before parsing: its errors are compact too
         string cmd = args[0].ToLowerInvariant();
         if (cmd is "version" or "--version") { Emit(w => { w.WriteBoolean("ok", true); w.WriteString("version", AppVersion.Full); }); return ExitOk; }
         if (cmd == "mcp") return Mcp.Serve(Options.Parse("mcp", args.AsSpan(1)));

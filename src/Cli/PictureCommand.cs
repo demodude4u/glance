@@ -205,7 +205,7 @@ internal static partial class Cli
         foreach (Made mk in made)
         {
             w.WriteStartObject();
-            w.WriteString("view", mk.View);
+            if (mk.View == "sheet") w.WriteString("view", "sheet");                // otherwise CellInfo names the view
             if (mk.Path != null) w.WriteString("path", mk.Path);
             w.WriteNumber("width", mk.Width); w.WriteNumber("height", mk.Height);
             if (mk.View == "sheet")
