@@ -22,6 +22,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Thumbnail helper build failed' }
 Copy-Item "$root\build\thumbshell\GlanceThumbs.dll" $dist
 Copy-Item "$root\build\thumb\glance-thumb.exe" $dist
 
+# The command line and MCP server for assistants and scripts (see README, "Command line and MCP").
+dotnet publish "$root\src\Cli\Cli.csproj" -c Release -o "$root\build\cli" --nologo -v q
+if ($LASTEXITCODE -ne 0) { throw 'Command line build failed' }
+Copy-Item "$root\build\cli\glance-cli.exe" $dist
+
 # Native STEP/IGES reader. OpenCascade (LGPL) is a build dependency; see README for where it comes from.
 $occt = Get-ChildItem "$root\build\deps\occt" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $occt) { throw "OpenCascade SDK not found under build\deps\occt (see README, Building)" }

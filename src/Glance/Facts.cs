@@ -28,6 +28,18 @@ internal sealed class PartFacts
 /// </summary>
 internal static class Facts
 {
+    /// <summary>The materials a weight can be worked out for: the Details card and glance-cli both offer these. Density in g/cm³.</summary>
+    public static readonly (string Key, string Name, double Density)[] Materials =
+    [
+        ("aluminum", "Aluminum", 2.70), ("steel", "Steel", 7.85), ("stainless", "Stainless steel", 8.00),
+        ("brass", "Brass", 8.50), ("copper", "Copper", 8.96), ("titanium", "Titanium", 4.43),
+        ("abs", "ABS", 1.04), ("pla", "PLA", 1.24), ("petg", "PETG", 1.27),
+        ("nylon", "Nylon", 1.14), ("acetal", "Acetal", 1.41), ("polycarbonate", "Polycarbonate", 1.20),
+    ];
+
+    /// <summary>Weight in grams of a volume in mm³ at a density in g/cm³.</summary>
+    public static double Grams(double mm3, double density) => mm3 / 1000.0 * density;
+
     public static PartFacts Compute(Mesh m)
     {
         var f = new PartFacts();

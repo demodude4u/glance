@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- glance-cli.exe: facts and pictures of a model as JSON and PNG, with no window, and the same as an MCP server
+       (glance-cli mcp). A console program beside Glance.exe; the viewer never starts it, so nothing here can touch
+       the viewer's start-up. See README, "Command line and MCP". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>glance-cli</AssemblyName>
+    <RootNamespace>Glance</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Product>Glance</Product>
+    <Description>Glance command line and MCP server</Description>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
+    <DebugType>none</DebugType>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+  </PropertyGroup>
+
+  <!-- The viewer's own readers, analysis and facts, and the thumbnail helper's software rasterizer, compiled in as they are. -->
+  <ItemGroup>
+    <Compile Include="..\Glance\Loaders.cs" Link="Viewer\Loaders.cs" />
+    <Compile Include="..\Glance\LoadersShared.cs" Link="Viewer\LoadersShared.cs" />
+    <Compile Include="..\Glance\Loaders3mf.cs" Link="Viewer\Loaders3mf.cs" />
+    <Compile Include="..\Glance\LoadersPly.cs" Link="Viewer\LoadersPly.cs" />
+    <Compile Include="..\Glance\LoadersGltf.cs" Link="Viewer\LoadersGltf.cs" />
+    <Compile Include="..\Glance\Mesh.cs" Link="Viewer\Mesh.cs" />
+    <Compile Include="..\Glance\Analysis.cs" Link="Viewer\Analysis.cs" />
+    <Compile Include="..\Glance\Inspect.cs" Link="Viewer\Inspect.cs" />
+    <Compile Include="..\Glance\Facts.cs" Link="Viewer\Facts.cs" />
+    <Compile Include="..\Thumb\Raster.cs" Link="Thumb\Raster.cs" />
+    <Compile Include="..\Shared\AppVersion.cs" Link="Shared\AppVersion.cs" />
+  </ItemGroup>
+
+</Project>

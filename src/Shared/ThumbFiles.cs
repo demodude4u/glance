@@ -27,13 +27,18 @@ internal static class ThumbFiles
             try { File.Delete(helper); } catch { Thread.Sleep(200); }
         }
 
+        // glance-cli.exe may be running as an assistant's MCP server, which lives as long as the assistant's session.
+        // It is not stopped: a running program can be moved, so it is moved aside and goes on working. Its next
+        // command runs the glance-cli.exe that is then in the folder.
+        string cli = Path.Combine(dir, "glance-cli.exe");
+        if (File.Exists(cli))
+            try { File.Delete(cli); } catch { MoveAside(dir, cli, ".exe"); }
+
         string dll = Path.Combine(dir, ThumbTypes.Dll);
         if (!File.Exists(dll)) return null;
         try { File.Delete(dll); return null; } catch { }
 
-        string name = Old + Guid.NewGuid().ToString("N") + ".dll";
-        foreach (string to in (string[])[Path.Combine(Path.GetTempPath(), name), Path.Combine(Path.GetDirectoryName(dir.TrimEnd('\\')) ?? dir, name)])
-            try { File.Move(dll, to); return to; } catch { }
+        if (MoveAside(dir, dll, ".dll") is string moved) return moved;
 
         // Renaming failed too (another disk, a policy): stop the thumbnail processes that hold the file. Explorer starts new ones as needed.
         foreach (var p in Process.GetProcessesByName("dllhost"))
@@ -48,14 +53,24 @@ internal static class ThumbFiles
         return null;
     }
 
-    /// <summary>Deletes handler files that were moved out of the way earlier and are no longer in use.</summary>
+    /// <summary>Moves a file that is in use out of the folder: into %TEMP%, or else beside the folder. Returns where it went.</summary>
+    static string? MoveAside(string dir, string file, string ext)
+    {
+        string name = Old + Guid.NewGuid().ToString("N") + ext;
+        foreach (string to in (string[])[Path.Combine(Path.GetTempPath(), name), Path.Combine(Path.GetDirectoryName(dir.TrimEnd('\\')) ?? dir, name)])
+            try { File.Move(file, to); return to; } catch { }
+        return null;
+    }
+
+    /// <summary>Deletes files that were moved out of the way earlier and are no longer in use.</summary>
     public static void Sweep(string dir)
     {
         foreach (string where in (string[])[Path.GetTempPath(), Path.GetDirectoryName(dir.TrimEnd('\\')) ?? dir])
             try
             {
-                foreach (string f in Directory.EnumerateFiles(where, Old + "*.dll"))
-                    try { File.Delete(f); } catch { }
+                foreach (string f in Directory.EnumerateFiles(where, Old + "*.*"))
+                    if (f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        try { File.Delete(f); } catch { }
             }
             catch { }
     }

@@ -43,13 +43,7 @@ internal static unsafe partial class App
 
     // ───────────────────────── Weight ─────────────────────────
 
-    static readonly (string Key, string Name, double Density)[] WeightMaterials =
-    [
-        ("aluminum", "Aluminum", 2.70), ("steel", "Steel", 7.85), ("stainless", "Stainless steel", 8.00),
-        ("brass", "Brass", 8.50), ("copper", "Copper", 8.96), ("titanium", "Titanium", 4.43),
-        ("abs", "ABS", 1.04), ("pla", "PLA", 1.24), ("petg", "PETG", 1.27),
-        ("nylon", "Nylon", 1.14), ("acetal", "Acetal", 1.41), ("polycarbonate", "Polycarbonate", 1.20),
-    ];
+    static readonly (string Key, string Name, double Density)[] WeightMaterials = Facts.Materials;      // shared with glance-cli
 
     /// <summary>The chosen material's density in g/cm³, or 0 when none is chosen.</summary>
     static double Density
@@ -76,7 +70,7 @@ internal static unsafe partial class App
         ? (gcm3 * 0.0361273).ToString("0.000#") + " lb/in³"
         : gcm3.ToString("0.00#") + " g/cm³";
 
-    static double Grams(double mm3, double density) => mm3 / 1000.0 * density;
+    static double Grams(double mm3, double density) => Facts.Grams(mm3, density);
 
     static string WeightText(double grams)
     {
