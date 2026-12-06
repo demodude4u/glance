@@ -85,7 +85,8 @@ internal sealed unsafe partial class Renderer
             o = vec4(c + spec, uMode.x + uMode.y * edge);
           } else if (uStyle > 2.5) {
             // Overhangs: faces that lean further past vertical than the limit (uMode.x is the sine of that angle,
-            // 0.7071 for 45 degrees) and are not resting on the ground.
+            // 0.7071 for 45 degrees) and are not resting on the ground. glance-thumb --overhang paints the same colours
+            // (OverhangCheck.Paint in src/Thumb/Overhang.cs): change the two together.
             float down = dot(normalize(Out), -uUp.xyz);
             float height = dot(vView, uUp.xyz) - uUp.w;
             float t = smoothstep(uMode.x, uMode.x + 0.01, down) * step(uEps, height);

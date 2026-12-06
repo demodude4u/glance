@@ -240,6 +240,30 @@ has no picture, create an empty file `%LOCALAPPDATA%\Glance\thumbnails.log`: fro
 it per thumbnail, with the reason. To switch thumbnails off or on later, run the installer again with the box
 as you want it.
 
+### Overhang pictures for scripts
+
+`glance-thumb.exe` (in the install folder) also draws the **Overhangs** shading as a PNG, with no window, for a
+script that wants to check a part or a plate before it prints:
+
+```
+glance-thumb.exe --overhang [--limit 45] [--size 768] [--transparent] [--timeout 120] MODEL OUT.png
+```
+
+It reads whatever Glance reads. The model stands as it lies in the file, z up, its lowest point on the bed, and is
+seen from below and to the front so the undersides show, lit from below as well as above. A face leaning further
+past vertical than `--limit` degrees (45 unless given) is an overhang, in Glance's amber turning to red as it
+approaches level, unless all of it is within 0.3 mm of the bed. A level downward patch with walls coming down on
+two opposite sides of it, like a nut pocket's roof, is a bridge and is blue instead.
+
+The numbers go to standard output, one `NAME VALUE` line each: `OVERHANG_AREA_MM2`, `BRIDGE_AREA_MM2`, how many
+separate spots of each (`OVERHANG_SPOTS`, `BRIDGE_SPOTS`), the 50 largest spots of each kind as `OVERHANG_SPOT
+area=… x=… y=… z=… top=… w=… d=…` (z and top above the bed, all in mm), and `LIMIT_DEG`, `BED_Z_MM`, `SIZE_MM`,
+`TRIANGLES`, `PNG`. It exits 0 when the picture is written; otherwise non-zero with the reason on standard error
+(1 not asked properly, 2 cannot read the model or write the picture, 3 out of time, 4 out of memory, 6 a STEP or
+IGES file that could not be read the last time it was tried). It is a
+windowed program, so PowerShell waits for it only when its output is piped (`... | Out-String`).
+Overhangs inside the part (the roof of a bore) are counted but cannot be seen in the picture.
+
 ## Install
 
 Give people one file, `Glance-<version>-Setup.exe` from the [latest release](https://github.com/demodude4u/glance/releases/latest) (about 23 MB; built here as `dist\Glance Setup.exe`). The same installer is attached again as `Glance.Setup.exe`, the fixed name installed copies fetch for themselves, so either file works. Running it shows three boxes, all ticked:
@@ -338,7 +362,7 @@ Not shipped: a software OpenGL fallback. Glance needs a graphics driver with Ope
 | `src\Glance` | The viewer: C# compiled ahead-of-time to a 2 MB native exe. Hand-written Win32 window, OpenGL 3.3 renderer, HUD, and its own small parsers for STL, OBJ, 3MF, PLY and glTF (`Loaders*.cs`; each is only touched when a file of its type is opened). The graphics driver starts loading on its own thread the moment the process starts. |
 | `src\StepNative` | `glance-step.exe`: C++ on OpenCascade. Reads STEP/IGES, tessellates in parallel, writes a packed mesh. Runs as a separate process so a bad CAD file can never take the viewer down. |
 | `src\ThumbShell` | `GlanceThumbs.dll` (1 MB): the thumbnail handler Windows loads, C# compiled ahead-of-time to a native DLL with its COM objects laid out by hand. One class per file format, registered for the current user and left to run in Windows' own thumbnail process, never inside Explorer. It reads no model: it copies the stream Windows hands it into shared memory, starts the helper in a job (memory limit, time limit, dies with its parent) and turns the pixels that come back into a bitmap. |
-| `src\Thumb` | `glance-thumb.exe` (2.4 MB): draws one thumbnail and exits. The viewer's own readers and edge analysis, compiled in from `src\Glance`, and a small software rasterizer that repeats the viewer's default view and lighting (`Raster.cs`). No graphics driver and no window, so it gives the same picture on every PC. |
+| `src\Thumb` | `glance-thumb.exe` (2.4 MB): draws one thumbnail and exits. The viewer's own readers and edge analysis, compiled in from `src\Glance`, and a small software rasterizer that repeats the viewer's default view and lighting (`Raster.cs`). No graphics driver and no window, so it gives the same picture on every PC. With `--overhang` it draws the Overhangs shading for scripts instead (`Overhang.cs`). |
 | `tools\build_step.py` | Builds the reader and ships only the 25 OpenCascade DLLs it needs. The codec, font and VR libraries the official build imports but the reader never calls are replaced with tiny stand-in DLLs. |
 | `tools\hidden_test.py` | End-to-end test on a hidden desktop: opens every format, then drives one window with real mouse and keyboard messages and checks the result. |
 | `tools\hidden_thumbs.py` | Thumbnail test. A stand-in for Windows' thumbnail process (`tools\thumb_host.py`) loads the handler through its class factory and asks for pictures of every format at every size, of damaged and oversized files, and with a helper made to hang, crash or eat memory; saves every picture and prints the time each took. `tools\hidden_setup.py` adds the registered side: it asks the shell for the handler of a file and gets a picture through it. |

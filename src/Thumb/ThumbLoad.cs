@@ -16,7 +16,9 @@ internal static unsafe partial class Loaders
     /// <param name="path">Where the file is, or a name in a folder that does not exist when only its bytes are known.</param>
     /// <param name="real">The path is the file's real one, so what lies beside it (an .mtl, a .bin) can be read.</param>
     /// <param name="late">True once the time for this thumbnail is nearly over.</param>
-    public static Mesh ForThumbnail(string path, string format, byte[] data, bool real, Func<bool> late, out bool cached)
+    /// <param name="patient">Not for a thumbnail but for someone who will wait (glance-thumb --overhang): a STEP or IGES
+    /// file noted as too slow for a thumbnail is tried again.</param>
+    public static Mesh ForThumbnail(string path, string format, byte[] data, bool real, Func<bool> late, out bool cached, bool patient = false)
     {
         cached = false;
         Give(path, data);
@@ -27,7 +29,7 @@ internal static unsafe partial class Loaders
             "3mf" => Load3mf(path),
             "ply" => LoadPly(path),
             "glb" or "gltf" => LoadGltf(path),
-            "step" or "iges" => Cad(path, format, data, real, late, out cached),
+            "step" or "iges" => Cad(path, format, data, real, late, out cached, patient),
             _ => throw new InvalidDataException(),
         };
         if (m.TriCount == 0) throw new InvalidDataException();
@@ -61,7 +63,7 @@ internal static unsafe partial class Loaders
     /// path is known), the cache by content, a note that this very file was already too slow or unreadable, and
     /// only then a conversion, which is stopped when <paramref name="late"/> says so.
     /// </summary>
-    static Mesh Cad(string path, string format, byte[] data, bool real, Func<bool> late, out bool cached)
+    static Mesh Cad(string path, string format, byte[] data, bool real, Func<bool> late, out bool cached, bool patient)
     {
         cached = true;
         Directory.CreateDirectory(CacheDir);
@@ -80,7 +82,7 @@ internal static unsafe partial class Loaders
         cached = false;
 
         string skip = shared[..^".gmesh".Length] + ".skip";
-        if (File.Exists(skip)) throw new GivenUpException(new FileInfo(skip).Length == 0);
+        if (File.Exists(skip) && !(patient && new FileInfo(skip).Length == 0)) throw new GivenUpException(new FileInfo(skip).Length == 0);
         if (!File.Exists(Worker)) throw new InvalidOperationException();
 
         string source = path;

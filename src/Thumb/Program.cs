@@ -17,6 +17,9 @@ namespace Glance;
 /// Exit codes: 0 a picture was written, 1 not asked properly, 2 the file cannot be read, 3 out of time,
 /// 4 out of memory or too large, 5 and 6 a STEP or IGES file given up on before (too slow, unreadable).
 ///
+/// glance-thumb.exe --overhang ... is something else: the viewer's Overhangs shading of a model file as a PNG, for
+/// scripts (see Overhang.cs).
+///
 /// GLANCE_TEST_THUMB (hang, crash or memory) makes the helper misbehave on purpose, so that the tests can watch the
 /// handler cope with a helper that never answers, dies, or eats memory (tools\hidden_thumbs.py).
 /// </summary>
@@ -34,6 +37,7 @@ internal static unsafe class ThumbProgram
     static int Main(string[] args)
     {
         SetErrorMode(0x8003);                    // never a system error box, whatever happens in here
+        if (args.Length > 0 && args[0] == "--overhang") return OverhangCommand.Run(args);
         try { return Run(args); }
         catch (OutOfMemoryException) { return 4; }
         catch (TimeoutException) { return 3; }

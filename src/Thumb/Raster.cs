@@ -27,7 +27,8 @@ internal static unsafe class Raster
     /// The picture as BGRA bytes, top row first, colour already multiplied by alpha (what Explorer expects).
     /// Its longer side is <paramref name="px"/>; the shorter one is as long as the model needs, no padding.
     /// </summary>
-    public static byte[] Draw(Mesh m, int px, out int width, out int height)
+    /// <param name="look">Another camera or another way to colour the surface (glance-thumb --overhang); null for the thumbnail.</param>
+    public static byte[] Draw(Mesh m, int px, out int width, out int height, Look? look = null)
     {
         int ss = Oversampling(px);
         float[] pos = m.Pos;
@@ -41,7 +42,8 @@ internal static unsafe class Raster
         float radius = half.Length();
         if (!(radius > 0) || float.IsInfinity(radius)) throw new InvalidDataException();
 
-        float cp = MathF.Cos(IsoPitch), sp = MathF.Sin(IsoPitch), cy = MathF.Cos(IsoYaw), sy = MathF.Sin(IsoYaw);
+        float pitch = look?.Pitch ?? IsoPitch, yaw = look?.Yaw ?? IsoYaw;
+        float cp = MathF.Cos(pitch), sp = MathF.Sin(pitch), cy = MathF.Cos(yaw), sy = MathF.Sin(yaw);
         Vector3 dir = new(cp * cy, cp * sy, sp), right = new(-sy, cy, 0), up = Vector3.Cross(dir, right);
         float t = MathF.Tan(Fov / 2), dist = 0;
         for (int i = 0; i < 8; i++)
@@ -205,7 +207,8 @@ internal static unsafe class Raster
         // Within one pixel a triangle is lit once, at the first of its samples, and the result reused for the others
         // (what a graphics card's multisampling does): the outline stays as smooth, at a fraction of the work.
         float[]? nrm = m.Nrm ?? m.SmoothNrm;
-        uint[]? col = Legible(m.Col);
+        uint[]? col = look is { FileColors: false } ? null : Legible(m.Col);
+        Look.PaintFn? paint = look?.Paint;
         byte[] image = new byte[(long)width * height * 4];
         float per = 255f / (ss * ss);
         int flatTri = -1; Vector3 flatN = default;
@@ -327,15 +330,43 @@ internal static unsafe class Raster
                 basis += (new Vector3(k.X, k.Y, k.Z) - basis) * Math.Clamp(k.W, 0, 1);
             }
             float key = MathF.Max(Vector3.Dot(n, L1), 0), fill = MathF.Max(Vector3.Dot(n, L2), 0), sky = n.Y * 0.5f + 0.5f;
+            float light = 0.40f + 0.16f * sky + 0.52f * key + 0.14f * fill;
+            if (look is { LightFromBelow: true })
+            {
+                // The same lights mirrored top to bottom as well: a face pointing down gets what one pointing up would.
+                var m = new Vector3(n.X, -n.Y, n.Z);
+                light = MathF.Max(light, 0.40f + 0.16f * (m.Y * 0.5f + 0.5f) + 0.52f * MathF.Max(Vector3.Dot(m, L1), 0) + 0.14f * MathF.Max(Vector3.Dot(m, L2), 0));
+            }
+            Vector3 diffuse = basis * light;
+            if (paint != null) return Vector3.Clamp(paint(tri, n, diffuse), Vector3.Zero, Vector3.One);
             float s = MathF.Max(Vector3.Dot(n, Vector3.Normalize(L1 + view)), 0);
             float s8 = s * s; s8 *= s8; s8 *= s8;                       // s^8
             float s16 = s8 * s8, s32 = s16 * s16;
             float spec = s32 * s16 * s8 * 0.16f;                         // s^56
             float f = 1 - MathF.Max(Vector3.Dot(n, view), 0);
             float fres = f * f * f * f * Rim;
-            Vector3 lit = basis * (0.40f + 0.16f * sky + 0.52f * key + 0.14f * fill) + new Vector3(spec + fres);
+            Vector3 lit = diffuse + new Vector3(spec + fres);
             return Vector3.Clamp(lit, Vector3.Zero, Vector3.One);
         }
+    }
+
+    /// <summary>A camera and a colouring other than the thumbnail's own.</summary>
+    internal sealed class Look
+    {
+        /// <summary>Where the camera stands, as the viewer's yaw and pitch (radians; a negative pitch looks up from below).</summary>
+        public float Yaw = IsoYaw, Pitch = IsoPitch;
+        public bool FileColors = true;
+        /// <summary>For a view from below: the viewer's lights and the same lights mirrored top to bottom, whichever lights a
+        /// face more, so the undersides are lit rather than in shadow.</summary>
+        public bool LightFromBelow;
+
+        /// <summary>
+        /// The colour of triangle <paramref name="tri"/> at one sample: <paramref name="n"/> is the normal in view space
+        /// (x right, y up, z towards the viewer, turned to face the viewer), <paramref name="diffuse"/> the material as the
+        /// viewer's lights fall on it, before any highlight.
+        /// </summary>
+        public delegate Vector3 PaintFn(int tri, Vector3 n, Vector3 diffuse);
+        public PaintFn? Paint;
     }
 
     /// <summary>

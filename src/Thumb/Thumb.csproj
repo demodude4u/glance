@@ -34,6 +34,7 @@
     <Compile Include="..\Glance\Mesh.cs" Link="Viewer\Mesh.cs" />
     <Compile Include="..\Glance\Analysis.cs" Link="Viewer\Analysis.cs" />
     <Compile Include="..\Shared\ThumbTypes.cs" Link="Shared\ThumbTypes.cs" />
+    <Compile Include="..\Shared\Png.cs" Link="Shared\Png.cs" />
   </ItemGroup>
 
 </Project>
