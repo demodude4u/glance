@@ -295,6 +295,8 @@ $g = "$env:LOCALAPPDATA\Programs\Glance\glance-cli.exe"
   usage, 3 file missing or unreadable, 4 too large, 5 out of time, 6 some of several failed).
 - Several files or a folder are read one at a time, each in a child process with a time and memory limit, so a
   damaged or enormous file is one failed result and the rest still come.
+- `glance-cli` only reads models. Updating Glance itself is `Glance.exe --update` (see Updates), which runs as the
+  installed viewer and prints plain text with its own exit codes.
 
 **Connecting it to Claude.** `glance-cli mcp-setup` prints the exact commands for this PC (it finds the copy of
 Claude Code that the desktop app bundles, and the desktop app's settings file) and runs none of them. All of them
@@ -374,7 +376,8 @@ The file is not code-signed, so Windows SmartScreen may ask for confirmation the
 Windows does not let any installer override a default the person has already chosen for a type. If the picker
 appears for a type, choose Glance there once and click **Always**.
 
-Unattended: `"Glance Setup.exe" --quiet [--no-associate] [--no-menu] [--no-thumbnails]`, and `Glance.exe --uninstall --quiet`.
+Unattended: `"Glance Setup.exe" --quiet [--no-associate] [--no-menu] [--no-thumbnails]`, `Glance.exe --uninstall --quiet`,
+and `Glance.exe --update` (see Updates).
 From this folder, `.\build.ps1` builds everything and `.\install.ps1` / `.\uninstall.ps1` run those two commands.
 
 ## Updates
@@ -395,6 +398,37 @@ An installed Glance keeps itself up to date from <https://github.com/demodude4u/
 It never runs before the first picture is on screen, never closes a window on its own, and only applies to a copy put there by
 the installer (a build run from a folder leaves itself alone). To switch it off, add `autoUpdate=0` to
 `%LOCALAPPDATA%\Glance\settings.ini`. What happened is logged in `%LOCALAPPDATA%\Glance\update\update.log`.
+
+### From the command line
+
+`Glance.exe --update` does the same check, download and SHA-256 test with no window, prints what it did and hands
+over to the installer, which finishes a few seconds after the command returns (its result goes to `update.log`).
+Run it as the installed copy, `%LOCALAPPDATA%\Programs\Glance\Glance.exe`. It works with `autoUpdate=0` too.
+
+| Command | Does |
+|---|---|
+| `Glance.exe --update` | Installs the latest GitHub release if it is newer |
+| `Glance.exe --update --local` | Installs the local pre-release (below) if there is one worth taking |
+| add `--check` | Only says what there is; installs nothing |
+
+Exit codes, for scripts: `0` updated (with `--check`: an update is available), `1` failed (nothing was changed),
+`2` already up to date, `3` another Glance window is open (close it and run the command again).
+
+### Local pre-releases
+
+To try a build on this PC through Glance's own update, without publishing a release:
+
+1. Commit, then run `.\build.ps1 -Local`. Besides the usual build it puts the installer and a `version.txt`
+   (version, SHA-256, commit) in `%LOCALAPPDATA%\Glance\local-build`.
+2. Either start Glance: when GitHub has nothing newer, the bottom-right button reads **Local pre-release**
+   instead of Update, with a note naming the version and commit. Press it to install and reopen.
+   Or run `Glance.exe --update --local`.
+
+A local pre-release is offered when its version is newer than the running Glance, or the same version built from
+another commit (the commit is why step 1 says to commit first). GitHub is always asked first, and a newer release
+wins. Unlike a release, a local pre-release is never installed silently on close: only the button or the command
+does it. Once installed, the next release with a higher number replaces it as usual. Delete the `local-build`
+folder to stop the offers.
 
 The SHA-256 check guards against a damaged or partial download. It does not replace code signing: anyone who can
 publish a release in the repository can publish an update.

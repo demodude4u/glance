@@ -6,7 +6,8 @@ namespace Glance;
 
 /// <summary>
 /// The update indicator, bottom right: a slim bar that slides while Glance looks for a newer version, fills as
-/// one is downloaded, and turns into an Update button when it is ready. It fades away when there is nothing new.
+/// one is downloaded, and turns into an Update button when it is ready (a "Local pre-release" button when what is
+/// ready is a local build rather than a GitHub release). It fades away when there is nothing new.
 /// </summary>
 internal static partial class App
 {
@@ -16,7 +17,8 @@ internal static partial class App
     static long _updAppeared;
     static bool _updHot;
 
-    const string UpdateLabel = "Update";
+    /// <summary>A local pre-release says so on the button itself, so it is never mistaken for a release.</summary>
+    static string UpdateLabel => Updater.ReadyLocal ? "Local pre-release" : "Update";
 
     /// <summary>Called from another thread's Post when the updater moves to a new stage.</summary>
     public static void Refresh() => Invalidate();

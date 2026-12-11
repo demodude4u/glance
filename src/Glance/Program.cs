@@ -21,6 +21,7 @@ internal static unsafe class Program
                         return 0;
                     case "--unregister": Registration.Unregister(); return 0;
                     case "--uninstall": Registration.Uninstall(args.Contains("--quiet")); return 0;
+                    case "--update": return UpdateCommand.Run(args);                         // [--local] [--check]
                     case "--snapshot" when i + 1 < args.Length: snapshot = args[++i]; break;   // test hook
                     case "--press" when i + 1 < args.Length: press = args[++i]; break;         // test hook
                     default: file ??= args[i]; break;

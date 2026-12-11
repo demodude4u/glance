@@ -34,6 +34,13 @@ The version number lives in `src\Directory.Build.props`. Each release is tagged 
   assemblies still show as one part.
 - Each part of a multi-part file is now analysed on its own, so parts that touch keep their own edges and faces
   when measuring.
+- **Updating from the command line.** `Glance.exe --update` checks the latest release, downloads and verifies it
+  and installs it with no window, printing what it did; `--check` only reports. Exit codes tell a script whether
+  it updated (0), failed (1), was already up to date (2) or found another Glance window open (3).
+- **Local pre-releases.** `build.ps1 -Local` puts the new installer where an installed Glance on the same PC looks
+  for it. Glance offers it through its usual update button, labelled **Local pre-release**, when GitHub has nothing
+  newer; `Glance.exe --update --local` installs it from the command line. A local pre-release is never installed
+  silently on close, and a newer GitHub release always wins.
 - The installer on the release page now carries its version in the name, `Glance-X.Y.Z-Setup.exe`, so a copy
   kept after downloading says which version it is. The same file is attached as `Glance.Setup.exe` too: that is
   the name an installed Glance fetches when it updates itself, and it never changes.

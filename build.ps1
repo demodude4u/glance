@@ -1,5 +1,8 @@
 # Builds Glance into .\dist\Glance  (Glance.exe + step\glance-step.exe and its OpenCascade DLLs)
 # and the single-file installer .\dist\Glance Setup.exe
+#   -Local  also publishes that installer as a local pre-release, which an installed Glance on this PC offers through
+#           its own update button (labelled "Local pre-release") and Glance.exe --update --local (see README, Updates)
+param([switch]$Local)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $dist = Join-Path $root 'dist\Glance'
@@ -72,3 +75,16 @@ Copy-Item "$release\Glance.Setup.exe" "$release\Glance-$version-Setup.exe"    # 
 $hash = (Get-FileHash "$release\Glance.Setup.exe" -Algorithm SHA256).Hash
 [IO.File]::WriteAllText("$release\version.txt", "$version`n$hash`n")
 "Built $root\dist\Glance Setup.exe  version $version  ({0:N1} MB)" -f ((Get-Item "$root\dist\Glance Setup.exe").Length / 1MB)
+
+# A local pre-release: the same installer, in the local-build folder beside Glance's settings, with a version.txt
+# that also names the commit, so a build of the same version from another commit still counts as new.
+if ($Local) {
+    $data = if ($env:GLANCE_DATA_DIR) { $env:GLANCE_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'Glance' }
+    $out = Join-Path $data 'local-build'
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $commit = (git -C $root rev-parse HEAD).Trim()
+    if (git -C $root status --porcelain -- src) { Write-Warning "src has uncommitted changes: the build carries commit $($commit.Substring(0,7)) all the same. Commit first so Glance can tell this build from the last one." }
+    Copy-Item "$release\Glance.Setup.exe" "$out\Glance.Setup.exe" -Force
+    [IO.File]::WriteAllText("$out\version.txt", "$version`n$hash`n$commit`n")
+    "Local pre-release $version ($($commit.Substring(0,7))) is in $out. Glance offers it on its next start, or now: Glance.exe --update --local"
+}
