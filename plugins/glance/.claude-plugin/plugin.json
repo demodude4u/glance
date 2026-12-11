@@ -4,6 +4,5 @@
   "description": "Facts and pictures of 3D model files (STL, OBJ, 3MF, PLY, glTF, STEP, IGES) from the Glance viewer, with no window: size, units, stock, volume, weight, holes, views, sections and revision compares. Needs Glance installed for this user.",
   "author": { "name": "Glance" },
   "homepage": "https://github.com/demodude4u/glance",
-  "license": "Apache-2.0",
   "keywords": ["3d", "cad", "stl", "step", "measure"]
 }

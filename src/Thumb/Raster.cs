@@ -19,6 +19,23 @@ internal sealed class Shot
     /// <summary>Two models: each surface is coloured by whether the other model has a surface at the same place (within <see cref="Tolerance"/>, in mm).</summary>
     public bool Compare;
     public float Tolerance;
+
+    /// <summary>False to draw every model in the plain material, ignoring the colours in the file.</summary>
+    public bool FileColors = true;
+
+    /// <summary>For a view from below: the viewer's lights and the same lights mirrored top to bottom, whichever lights a
+    /// face more, so the undersides are lit rather than in shadow (glance-thumb --overhang).</summary>
+    public bool LightFromBelow;
+
+    /// <summary>
+    /// The colour of triangle <paramref name="tri"/> (an index into its own model) at one sample: <paramref name="n"/> is
+    /// the normal in view space (x right, y up, z towards the viewer, turned to face the viewer), <paramref name="diffuse"/>
+    /// the material as the viewer's lights fall on it, before any highlight.
+    /// </summary>
+    public delegate Vector3 PaintFn(int tri, Vector3 n, Vector3 diffuse);
+
+    /// <summary>Another way to colour the surface (glance-thumb --overhang); null for the viewer's own shading.</summary>
+    public PaintFn? Paint;
 }
 
 /// <summary>
@@ -180,7 +197,7 @@ internal static unsafe class Raster
             }
             Fill(L, W, H);
             L.Nrm = L.M.Nrm ?? L.M.SmoothNrm;
-            L.Col = shot.Compare ? null : Legible(L.M.Col);
+            L.Col = shot.Compare || !shot.FileColors ? null : Legible(L.M.Col);
         }
 
         // ── What is nearest at every sample, over all the models. One model: its own buffers. ──
@@ -429,13 +446,22 @@ internal static unsafe class Raster
                 basis += (new Vector3(k.X, k.Y, k.Z) - basis) * Math.Clamp(k.W, 0, 1);
             }
             float key = MathF.Max(Vector3.Dot(n, L1), 0), fill = MathF.Max(Vector3.Dot(n, L2), 0), sky = n.Y * 0.5f + 0.5f;
+            float light = 0.40f + 0.16f * sky + 0.52f * key + 0.14f * fill;
+            if (shot.LightFromBelow)
+            {
+                // The same lights mirrored top to bottom as well: a face pointing down gets what one pointing up would.
+                var mn = new Vector3(n.X, -n.Y, n.Z);
+                light = MathF.Max(light, 0.40f + 0.16f * (mn.Y * 0.5f + 0.5f) + 0.52f * MathF.Max(Vector3.Dot(mn, L1), 0) + 0.14f * MathF.Max(Vector3.Dot(mn, L2), 0));
+            }
+            Vector3 diffuse = basis * light;
+            if (shot.Paint != null) return Vector3.Clamp(shot.Paint(tri, n, diffuse), Vector3.Zero, Vector3.One);
             float s = MathF.Max(Vector3.Dot(n, Vector3.Normalize(L1 + view)), 0);
             float s8 = s * s; s8 *= s8; s8 *= s8;                       // s^8
             float s16 = s8 * s8, s32 = s16 * s16;
             float spec = s32 * s16 * s8 * 0.16f;                         // s^56
             float f = 1 - MathF.Max(Vector3.Dot(n, view), 0);
             float fres = f * f * f * f * Rim;
-            Vector3 lit = basis * (0.40f + 0.16f * sky + 0.52f * key + 0.14f * fill) + new Vector3(spec + fres);
+            Vector3 lit = diffuse + new Vector3(spec + fres);
             return Vector3.Clamp(lit, Vector3.Zero, Vector3.One);
         }
     }

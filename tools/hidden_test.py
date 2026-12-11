@@ -1254,7 +1254,7 @@ def details_and_reload_tests(exe, S, env, out):
     finally:
         s.close()
 
-    s = Session(exe, S("as1-oc-214.stp"), env, out)
+    s = Session(exe, S("linkrods.step"), env, out)
     try:
         s.key("I")
         a = s.shot("details-step")
@@ -1735,7 +1735,7 @@ def main():
     print("== Part 1: every format opens, with time to first picture ==")
     cases = [("empty", None), ("stl-binary", "knot.stl"), ("stl-ascii", "bracket-ascii.stl"), ("obj", "vase.obj"),
              ("stl-1M-triangles", "knot-large.stl"), ("step", "rounded-cube.step"), ("step-cached", "rounded-cube.step"),
-             ("step-assembly", "as1-oc-214.stp"), ("iges", "Cube 10x10.igs")]
+             ("step-assembly", "linkrods.step"), ("iges", "Cube 10x10.igs")]
     for name, model in cases:
         code, dt, rep = snapshot(exe, os.path.join(out, "open-%s.png" % name), env, S(model) if model else None)
         if model is None:
@@ -1753,18 +1753,18 @@ def main():
     check("broken STEP shows an error instead of crashing", code == 3 and rep.startswith("error"), rep[:90])
     code, dt, rep = snapshot(exe, os.path.join(out, "open-missing.png"), env, S("does-not-exist.stl"))
     check("missing file shows an error", code == 3 and rep.startswith("error"), rep[:90])
-    code, dt, rep = snapshot(exe, os.path.join(out, "view-help.png"), env, S("as1-oc-214.stp"), press="?")
+    code, dt, rep = snapshot(exe, os.path.join(out, "view-help.png"), env, S("linkrods.step"), press="?")
     check("help overlay renders", code == 0)
-    code, dt, rep = snapshot(exe, os.path.join(out, "view-details-light.png"), env, S("as1-oc-214.stp"), press="TI")
+    code, dt, rep = snapshot(exe, os.path.join(out, "view-details-light.png"), env, S("linkrods.step"), press="TI")
     check("details card + light theme render", code == 0)
 
     print("== Part 2: drive one window with real mouse and keyboard messages ==")
-    s = Session(exe, S("as1-oc-214.stp"), env, out)
+    s = Session(exe, S("linkrods.step"), env, out)
     try:
         a = s.shot("start")
         w, h = (int(v) for v in a["size"].split("x"))
         cx, cy = w // 2, h // 2
-        check("window title shows the file", "as1-oc-214.stp" in (s.title_now() or ""), s.title_now() or "")
+        check("window title shows the file", "linkrods.step" in (s.title_now() or ""), s.title_now() or "")
         check("model loaded with CAD edges", int(a["tris"]) > 0 and int(a["edgeLines"]) > 0, "%s triangles, %s edge lines" % (a["tris"], a["edgeLines"]))
 
         s.drag(cx, cy, cx + 260, cy + 90)
@@ -1822,11 +1822,11 @@ def main():
 
         s.key(0x27)
         nxt = s.shot("next-file")
-        check("Right arrow opens the next model in the folder", nxt["file"] not in ("", "as1-oc-214.stp") and int(nxt["tris"]) > 0 and not nxt["error"],
+        check("Right arrow opens the next model in the folder", nxt["file"] not in ("", "linkrods.step") and int(nxt["tris"]) > 0 and not nxt["error"],
               "now showing %s (%s triangles, %s ms)" % (nxt["file"], nxt["tris"], nxt["loadMs"]))
         s.key(0x25)
         back = s.shot("previous-file")
-        check("Left arrow goes back", back["file"] == "as1-oc-214.stp", "%s in %s ms, cache=%s" % (back["file"], back["loadMs"], back["cache"]))
+        check("Left arrow goes back", back["file"] == "linkrods.step", "%s in %s ms, cache=%s" % (back["file"], back["loadMs"], back["cache"]))
 
         for i in range(9):
             s.key(0x27)

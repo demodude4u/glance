@@ -3,7 +3,7 @@ every process is started without a console window.
 
   python tools/test_cli.py <dist\\Glance> <samples_dir> <out_dir>
 
-<samples_dir> is what tools/make_samples.py writes, plus rounded-cube.step and "Cube 10x10.igs" for STEP and IGES.
+<samples_dir> is what tools/make_samples.py and tools/make_cad_samples.py write.
 Pictures land in <out_dir>\\pics for a person to look at; the numbers are checked against the samples' known sizes.
 """
 import json

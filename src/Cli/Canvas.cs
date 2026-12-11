@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Numerics;
 
 namespace Glance;
@@ -97,98 +96,11 @@ internal sealed class Canvas(int width, int height)
 
     // ───────────────────────── PNG ─────────────────────────
 
-    /// <summary>The image as a PNG: RGB when it is opaque all over, RGBA (colour divided by alpha again) otherwise.</summary>
-    public byte[] Png()
+    /// <summary>The image as a PNG: RGB when it is opaque all over, RGBA otherwise, made small (src\Shared\Png.cs).</summary>
+    public byte[] ToPng()
     {
         bool opaque = true;
         for (long d = 3; d < Px.Length && opaque; d += 4) opaque = Px[d] == 255;
-        int ch = opaque ? 3 : 4, stride = Width * ch;
-        byte[] raw = new byte[(long)Height * (stride + 1)];
-        byte[] prev = new byte[stride], line = new byte[stride], best = new byte[stride], trial = new byte[stride];
-        long o = 0;
-        for (int y = 0; y < Height; y++)
-        {
-            int q = 0;
-            for (int x = 0; x < Width; x++)
-            {
-                long s = ((long)y * Width + x) * 4;
-                int a = Px[s + 3];
-                if (opaque) { line[q++] = Px[s + 2]; line[q++] = Px[s + 1]; line[q++] = Px[s]; continue; }
-                if (a == 0) { line[q++] = 0; line[q++] = 0; line[q++] = 0; line[q++] = 0; continue; }
-                line[q++] = (byte)Math.Min(255, (Px[s + 2] * 255 + a / 2) / a);
-                line[q++] = (byte)Math.Min(255, (Px[s + 1] * 255 + a / 2) / a);
-                line[q++] = (byte)Math.Min(255, (Px[s] * 255 + a / 2) / a);
-                line[q++] = (byte)a;
-            }
-            // Each row with the PNG filter that leaves the smallest numbers (the usual heuristic): pictures of parts
-            // are mostly flat colour, which the filters turn into runs of zeros.
-            long bestSum = long.MaxValue; byte bestType = 0;
-            for (byte type = 0; type < 5; type++)
-            {
-                long sum = 0;
-                for (int i = 0; i < stride; i++)
-                {
-                    int left = i >= ch ? line[i - ch] : 0, up = prev[i], ul = i >= ch ? prev[i - ch] : 0;
-                    int pred = type switch { 0 => 0, 1 => left, 2 => up, 3 => (left + up) >> 1, _ => Paeth(left, up, ul) };
-                    byte v = (byte)(line[i] - pred);
-                    trial[i] = v;
-                    sum += v < 128 ? v : 256 - v;
-                }
-                if (sum < bestSum) { bestSum = sum; bestType = type; (best, trial) = (trial, best); }
-            }
-            raw[o++] = bestType;
-            best.CopyTo(raw, o); o += stride;
-            (prev, line) = (line, prev);
-        }
-
-        var png = new MemoryStream();
-        png.Write([0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A]);
-        var head = new byte[13];
-        BE(head, 0, (uint)Width); BE(head, 4, (uint)Height);
-        head[8] = 8; head[9] = (byte)(opaque ? 2 : 6);           // 8 bits per channel; RGB or RGBA
-        Chunk(png, "IHDR", head);
-        var z = new MemoryStream();
-        using (var zs = new ZLibStream(z, CompressionLevel.Optimal, true)) zs.Write(raw);
-        Chunk(png, "IDAT", z.ToArray());
-        Chunk(png, "IEND", []);
-        return png.ToArray();
-    }
-
-    static int Paeth(int a, int b, int c)
-    {
-        int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
-        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-    }
-
-    static void BE(byte[] b, int at, uint v) { b[at] = (byte)(v >> 24); b[at + 1] = (byte)(v >> 16); b[at + 2] = (byte)(v >> 8); b[at + 3] = (byte)v; }
-
-    static void Chunk(Stream s, string type, byte[] data)
-    {
-        var b = new byte[4];
-        BE(b, 0, (uint)data.Length); s.Write(b);
-        byte[] t = [(byte)type[0], (byte)type[1], (byte)type[2], (byte)type[3]];
-        s.Write(t); s.Write(data);
-        uint crc = Crc(Crc(0xFFFFFFFF, t), data) ^ 0xFFFFFFFF;
-        BE(b, 0, crc); s.Write(b);
-    }
-
-    static readonly uint[] CrcTable = MakeCrc();
-
-    static uint[] MakeCrc()
-    {
-        var t = new uint[256];
-        for (uint n = 0; n < 256; n++)
-        {
-            uint c = n;
-            for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1;
-            t[n] = c;
-        }
-        return t;
-    }
-
-    static uint Crc(uint c, byte[] data)
-    {
-        foreach (byte b in data) c = CrcTable[(c ^ b) & 0xFF] ^ (c >> 8);
-        return c;
+        return Png.Encode(Px, Width, Height, alpha: !opaque, bottomUp: false, small: true);
     }
 }

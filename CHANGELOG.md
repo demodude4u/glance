@@ -22,6 +22,13 @@ The version number lives in `src\Directory.Build.props`. Each release is tagged 
   it to Claude Code or the Claude desktop app on this PC; nothing is registered by the installer.
 - An update no longer fails when `glance-cli.exe` is running (for example as an assistant's MCP server): the
   running copy is moved aside and keeps working.
+- **Overhang pictures for scripts.** `glance-thumb.exe --overhang MODEL OUT.png` draws the Overhangs shading as
+  a PNG with no window: the model stood on a bed and seen from below, overhangs in amber to red and bridges in
+  blue, with the areas and the largest spots printed as `NAME VALUE` lines. README, "Overhang pictures for
+  scripts", has the options and the output.
+- The installer on the release page now carries its version in the name, `Glance-X.Y.Z-Setup.exe`, so a copy
+  kept after downloading says which version it is. The same file is attached as `Glance.Setup.exe` too: that is
+  the name an installed Glance fetches when it updates itself, and it never changes.
 
 ## 1.7.0 (2026-11-19)
 

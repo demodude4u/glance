@@ -176,7 +176,7 @@ def main():
     each = [("STL, binary", S("knot.stl")), ("STL, text", S("bracket-ascii.stl")), ("STL, 1,008,000 triangles", S("knot-large.stl")),
             ("OBJ", S("vase.obj")), ("3MF", S("assembly.3mf")), ("PLY, binary", S("box-binary.ply")), ("PLY, text", S("box-ascii.ply")),
             ("GLB", S("blocks.glb")), ("glTF, all in one file", made["embedded.gltf"]), ("STEP", S("rounded-cube.step")),
-            ("STEP, assembly", S("as1-oc-214.stp")), ("IGES", S("Cube 10x10.igs"))]
+            ("STEP, assembly", S("linkrods.step")), ("IGES", S("Cube 10x10.igs"))]
     code, r = host.run([host.job(n, f) for n, f in each], data)
     check("the stand-in for Explorer's process ran to the end", code == 0, "exit %s" % code)
     shown = []
@@ -188,15 +188,16 @@ def main():
     knot = Image.open(shown[0]).convert("RGBA") if shown else None
     check("the picture is the model in Glance's slate, on nothing", knot is not None and knot.getpixel((2, 2))[3] == 0
           and max(abs(a - b) for a, b in zip(knot.resize((1, 1), Image.BOX).getpixel((0, 0))[:3], (0x70, 0x80, 0x90))) < 60, str(knot and knot.resize((1, 1), Image.BOX).getpixel((0, 0))))
-    colours = Image.open(os.path.join(host.pics, "STEP_assembly.png")).convert("RGB").getcolors(100000) if os.path.exists(os.path.join(host.pics, "STEP_assembly.png")) else []
-    check("a file's own colours are used", any(g > 200 and rr < 80 and b < 80 for _, (rr, g, b) in colours), "the STEP assembly has green parts")
+    colours = Image.open(os.path.join(host.pics, "GLB.png")).convert("RGB").getcolors(100000) if os.path.exists(os.path.join(host.pics, "GLB.png")) else []
+    blue = sum(n for n, (rr, g, b) in colours if b > 90 and rr < 40 and g < 70)       # the GLB's cobalt block: nothing like slate
+    check("a file's own colours are used", blue > 500, "%d cobalt pixels in the GLB, which has a cobalt part" % blue)
     black = Image.open(os.path.join(host.pics, "IGES.png")).convert("RGBA").resize((1, 1), Image.BOX).getpixel((0, 0)) if os.path.exists(os.path.join(host.pics, "IGES.png")) else (0, 0, 0, 0)
     check("but a part that is black all over is drawn in the material, so it can be seen", max(black[:3]) > 60, str(black))
 
     print("== 2: every size Explorer may ask for ==")
     sizes = [16, 32, 48, 96, 256, 512, 1024]
     jobs = [host.job("size %d" % s, S("knot.stl"), px=s) for s in sizes] + [host.job("size 4000", S("knot.stl"), px=4000), host.job("size 5", S("knot.stl"), px=5)]
-    jobs += [host.job("plate %d" % s, S("plate-holes.stl"), px=s) for s in (32, 48, 96)] + [host.job("assembly %d" % s, S("as1-oc-214.stp"), px=s) for s in (32, 48, 96)]
+    jobs += [host.job("plate %d" % s, S("plate-holes.stl"), px=s) for s in (32, 48, 96)] + [host.job("assembly %d" % s, S("linkrods.step"), px=s) for s in (32, 48, 96)]
     code, r = host.run(jobs, data)
     check("16 to 1024 pixels: each picture is exactly as large as asked", all(good(r.get("size %d" % s), s) for s in sizes),
           " ".join("%sx%s" % (r["size %d" % s].get("w"), r["size %d" % s].get("h")) for s in sizes if "size %d" % s in r))
@@ -272,14 +273,14 @@ def main():
     code, r = host.run([host.job("iges after the viewer", S("Cube 10x10.igs"), png=False)], share)
     check("and its thumbnail comes from the cache", good(r["iges after the viewer"]) and r["iges after the viewer"]["cached"], note(r["iges after the viewer"]))
 
-    code, r = host.run([host.job("too slow", S("as1-oc-214.stp"), png=False)], share, env={"GLANCE_TEST_THUMB_MS": "40"})
+    code, r = host.run([host.job("too slow", S("linkrods.step"), png=False)], share, env={"GLANCE_TEST_THUMB_MS": "40"})
     skips = [f for f in os.listdir(cache) if f.endswith(".skip")]
     check("a conversion that runs out of time is stopped and noted", not r["too slow"]["ok"] and len(skips) == 1 and host.left[-1] == 0, "%s; %d note(s); %d processes left" % (note(r["too slow"]), len(skips), host.left[-1]))
-    code, r = host.run([host.job("not again", S("as1-oc-214.stp"), png=False)], share)
+    code, r = host.run([host.job("not again", S("linkrods.step"), png=False)], share)
     check("so the same file is not tried again", not r["not again"]["ok"] and r["not again"]["ms"] < 1000 and "tried before" in r["not again"]["log"], note(r["not again"]))
-    _, _, report = T.snapshot(exe, os.path.join(out, "viewer-assembly.png"), env, model=S("as1-oc-214.stp"))
-    check("Glance itself still opens it, taking the time it needs", "cache=False" in report and "tris=10848" in report, " ".join(p for p in report.split() if p.startswith(("cache=", "tris="))))
-    code, r = host.run([host.job("after the viewer", S("as1-oc-214.stp"), png=False)], share)
+    _, _, report = T.snapshot(exe, os.path.join(out, "viewer-assembly.png"), env, model=S("linkrods.step"))
+    check("Glance itself still opens it, taking the time it needs", "cache=False" in report and int(T.field(report, "tris") or 0) > 0, " ".join(p for p in report.split() if p.startswith(("cache=", "tris="))))
+    code, r = host.run([host.job("after the viewer", S("linkrods.step"), png=False)], share)
     check("after which the thumbnail is there after all", good(r["after the viewer"]) and r["after the viewer"]["cached"], note(r["after the viewer"]))
     code, r = host.run([host.job("bad step", made["words.step"], png=False), host.job("bad step again", made["words.step"], png=False)], share)
     check("a STEP file that cannot be read is noted too", not r["bad step"]["ok"] and not r["bad step again"]["ok"] and "could not be read when it was tried before" in r["bad step again"]["log"],

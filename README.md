@@ -311,9 +311,33 @@ there and nowhere else. `--read-root <folder>` (repeatable) limits what it may r
 Glance's own STEP cache in `%LOCALAPPDATA%\Glance`, exactly as when the viewer opens the file. `GLANCE_MCP_LOG=<file>`
 logs each request's method and protocol revision.
 
+### Overhang pictures for scripts
+
+`glance-thumb.exe` (in the install folder) also draws the **Overhangs** shading as a PNG, with no window, for a
+script that wants to check a part or a plate before it prints:
+
+```
+glance-thumb.exe --overhang [--limit 45] [--size 768] [--transparent] [--timeout 120] MODEL OUT.png
+```
+
+It reads whatever Glance reads. The model stands as it lies in the file, z up, its lowest point on the bed, and is
+seen from below and to the front so the undersides show, lit from below as well as above. A face leaning further
+past vertical than `--limit` degrees (45 unless given) is an overhang, in Glance's amber turning to red as it
+approaches level, unless all of it is within 0.3 mm of the bed. A level downward patch with walls coming down on
+two opposite sides of it, like a nut pocket's roof, is a bridge and is blue instead.
+
+The numbers go to standard output, one `NAME VALUE` line each: `OVERHANG_AREA_MM2`, `BRIDGE_AREA_MM2`, how many
+separate spots of each (`OVERHANG_SPOTS`, `BRIDGE_SPOTS`), the 50 largest spots of each kind as `OVERHANG_SPOT
+area=… x=… y=… z=… top=… w=… d=…` (z and top above the bed, all in mm), and `LIMIT_DEG`, `BED_Z_MM`, `SIZE_MM`,
+`TRIANGLES`, `PNG`. It exits 0 when the picture is written; otherwise non-zero with the reason on standard error
+(1 not asked properly, 2 cannot read the model or write the picture, 3 out of time, 4 out of memory, 6 a STEP or
+IGES file that could not be read the last time it was tried). It is a
+windowed program, so PowerShell waits for it only when its output is piped (`... | Out-String`).
+Overhangs inside the part (the roof of a bore) are counted but cannot be seen in the picture.
+
 ## Install
 
-Give people one file, `Glance.Setup.exe` from the [latest release](https://github.com/demodude4u/glance/releases/latest) (about 23 MB; built here as `dist\Glance Setup.exe`). Running it shows three boxes, all ticked:
+Give people one file, `Glance-<version>-Setup.exe` from the [latest release](https://github.com/demodude4u/glance/releases/latest) (about 23 MB; built here as `dist\Glance Setup.exe`). The same installer is attached again as `Glance.Setup.exe`, the fixed name installed copies fetch for themselves, so either file works. Running it shows three boxes, all ticked:
 
 - **Open model files with Glance**: double-clicking an STL, OBJ, 3MF, PLY, glTF (`.glb`, `.gltf`), STEP or IGES
   file opens it in Glance.
@@ -364,9 +388,13 @@ publish a release in the repository can publish an update.
    No test can make Explorer itself show a thumbnail: after a change to the thumbnail code or its registration,
    install the build on a real desktop and look at a folder of models before publishing.
 3. Tag the commit `vX.Y.Z` and push the branch and the tag.
-4. Create a GitHub release for that tag and attach the two files in `dist\release`: `Glance.Setup.exe` and
-   `version.txt`. Both names matter: installed copies fetch exactly those from the latest release, so an update
-   goes out to everyone the moment the release is published. Mark a release as a pre-release to hold it back.
+4. Create a GitHub release for that tag and attach the three files in `dist\release`: `Glance-X.Y.Z-Setup.exe`,
+   which is the one the notes tell people to download, and `Glance.Setup.exe` and `version.txt`, which are the
+   two installed copies fetch from the latest release. An update goes out to everyone the moment the release is
+   published; mark a release as a pre-release to hold it back.
+   `Glance.Setup.exe` and `version.txt` must keep those exact names in every release, for good. Renaming either
+   leaves every copy already out there asking for a file that is not there, and because a failed check is
+   swallowed and retried next time, they would simply stop updating with nothing said.
 
 The version shows in Glance's title bar, in the help card (F1) as "Version 1.5.0 (commit)", in the installer's title bar, in the file
 properties of both programs and under Settings > Apps > Installed apps. Use the third number for fixes, the second
@@ -407,7 +435,7 @@ Not shipped: a software OpenGL fallback. Glance needs a graphics driver with Ope
 | `src\Glance` | The viewer: C# compiled ahead-of-time to a 2 MB native exe. Hand-written Win32 window, OpenGL 3.3 renderer, HUD, and its own small parsers for STL, OBJ, 3MF, PLY and glTF (`Loaders*.cs`; each is only touched when a file of its type is opened). The graphics driver starts loading on its own thread the moment the process starts. |
 | `src\StepNative` | `glance-step.exe`: C++ on OpenCascade. Reads STEP/IGES, tessellates in parallel, writes a packed mesh. Runs as a separate process so a bad CAD file can never take the viewer down. |
 | `src\ThumbShell` | `GlanceThumbs.dll` (1 MB): the thumbnail handler Windows loads, C# compiled ahead-of-time to a native DLL with its COM objects laid out by hand. One class per file format, registered for the current user and left to run in Windows' own thumbnail process, never inside Explorer. It reads no model: it copies the stream Windows hands it into shared memory, starts the helper in a job (memory limit, time limit, dies with its parent) and turns the pixels that come back into a bitmap. |
-| `src\Thumb` | `glance-thumb.exe` (2.4 MB): draws one thumbnail and exits. The viewer's own readers and edge analysis, compiled in from `src\Glance`, and a small software rasterizer that repeats the viewer's default view and lighting (`Raster.cs`). No graphics driver and no window, so it gives the same picture on every PC. |
+| `src\Thumb` | `glance-thumb.exe` (2.4 MB): draws one thumbnail and exits. The viewer's own readers and edge analysis, compiled in from `src\Glance`, and a small software rasterizer that repeats the viewer's default view and lighting (`Raster.cs`). No graphics driver and no window, so it gives the same picture on every PC. With `--overhang` it draws the Overhangs shading for scripts instead (`Overhang.cs`). |
 | `src\Cli` | `glance-cli.exe`: the command line and MCP server (Command line and MCP, above). A console program that links the viewer's readers, `Analysis.cs`, `Inspect.cs` and `Facts.cs` and the thumbnail rasterizer, and adds the commands, a PNG writer and the protocol. Batches and MCP calls run each file in a child copy of itself inside a job. The viewer never starts it. |
 | `plugins\glance` | The Claude Code plugin: the `glance` skill and the MCP server entry. `.claude-plugin\marketplace.json` at the top makes this checkout a marketplace for development; the build copies the plugin into `dist\Glance\claude` as a marketplace of its own, stamped with Glance's version. |
 | `tools\test_cli.py` | Tests of `glance-cli`: the known numbers of the samples, every format, pictures checked pixel by pixel, compare, broken, oversized, hanging, crashing and memory-hungry files, and the MCP server driven as a client in both protocol eras. No window is involved. |
@@ -415,6 +443,7 @@ Not shipped: a software OpenGL fallback. Glance needs a graphics driver with Ope
 | `tools\hidden_test.py` | End-to-end test on a hidden desktop: opens every format, then drives one window with real mouse and keyboard messages and checks the result. |
 | `tools\hidden_thumbs.py` | Thumbnail test. A stand-in for Windows' thumbnail process (`tools\thumb_host.py`) loads the handler through its class factory and asks for pictures of every format at every size, of damaged and oversized files, and with a helper made to hang, crash or eat memory; saves every picture and prints the time each took. `tools\hidden_setup.py` adds the registered side: it asks the shell for the handler of a file and gets a picture through it. |
 | `tools\make_samples.py` | Writes the small sample models the tests open: STL, OBJ, 3MF, PLY and glTF files of known size, and pairs of revisions for the compare tests. |
+| `tools\make_cad_samples.py` | Writes the STEP and IGES samples beside them: a 10 mm cube with rounded edges (STEP) and a plain one (IGES), made with the OpenCascade SDK the build uses (`make_cad_samples.cpp`), and an assembly copied from that SDK's sample data. Run `.\build.ps1` first. Keep the samples folder somewhere lasting, such as `build\test-samples`: a temporary folder gets cleared. |
 
 Settings and the STEP cache live in `%LOCALAPPDATA%\Glance` (cache capped at 1 GB, oldest first).
 Colours and type: Cobalt, Golden Amber, Slate, Charcoal and Ivory, set in Roboto.

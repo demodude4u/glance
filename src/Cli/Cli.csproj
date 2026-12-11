@@ -38,6 +38,7 @@
     <Compile Include="..\Glance\Facts.cs" Link="Viewer\Facts.cs" />
     <Compile Include="..\Thumb\Raster.cs" Link="Thumb\Raster.cs" />
     <Compile Include="..\Shared\AppVersion.cs" Link="Shared\AppVersion.cs" />
+    <Compile Include="..\Shared\Png.cs" Link="Shared\Png.cs" />
   </ItemGroup>
 
 </Project>

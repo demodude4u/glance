@@ -159,7 +159,7 @@ internal static partial class Cli
     /// <summary>--out -: the bytes go back in the JSON. A .png name: that file (with -view added when there are several). Otherwise a folder.</summary>
     static void Save(Made mk, Canvas c, Options o, string name, bool several = false)
     {
-        byte[] png = c.Png();
+        byte[] png = c.ToPng();
         if (o.Out == "-") { mk.Png = png; return; }
         string target = System.IO.Path.GetFullPath(o.Out!);
         string path = target.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
