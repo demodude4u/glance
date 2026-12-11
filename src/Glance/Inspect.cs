@@ -58,7 +58,8 @@ internal static class Inspect
             float[] pos = m.Pos;
             float best = snapPx * snapPx; int bestSeg = -1; float bestT = 0, bestDepth = float.MaxValue;
             var cur = new Vector2(mx, my);
-            for (int s = 0; s < seg.Length / 2; s++)
+            foreach (var (from, to) in m.SolidRuns(segments: true))         // an assembly's hidden and see-through parts are passed over
+            for (int s = from; s < to; s++)
             {
                 int ia = seg[s * 2] * 3, ib = seg[s * 2 + 1] * 3;
                 var a = new Vector3(pos[ia], pos[ia + 1], pos[ia + 2]); var b = new Vector3(pos[ib], pos[ib + 1], pos[ib + 2]);

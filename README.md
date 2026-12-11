@@ -43,6 +43,7 @@ and it is on screen before you have let go of the mouse.
 | ← → | Previous / next model in the folder (each one is framed afresh) |
 | D | Compare with another file (also the **Compare** button, or drop a file with Ctrl held). While comparing, D switches the overlay on and off (see below) |
 | Space | While comparing: flip between the two revisions |
+| A | An assembly's parts list: show, see through or hide each part, or look at one on its own (see below) |
 | R | Turntable |
 | O, drag-and-drop | Open a file. Opened without one, Glance lists the models opened lately: click one to reopen it |
 | Ctrl+C | Copy a picture of the model |
@@ -129,6 +130,26 @@ How the overlay decides, and where it can mislead:
 **Esc**, the card's close button or the **Compare** button ends the compare: the first revision is on screen on
 its own again and the second is released from memory. Opening another file ends it too. **F5** reloads the
 revision on screen (after a new export, say) and carries on comparing.
+
+### Assemblies
+
+A file made of named parts (the nodes of a glTF, the objects of a 3MF) gets a **Parts** button on the toolbar and
+a list of its parts at the top right, in the order the file gives them. Press **A** or the button to put the list
+away or bring it back; the choice is remembered. A model of one piece has neither.
+
+- **Click a part** to step it from shown to see-through to hidden and back. A see-through part is drawn as faint
+  glass, so what is inside or behind it shows; a hidden part is not drawn at all. Neither can be clicked: measuring,
+  lay flat and double-click focus go through them to the parts that are shown. **Show all** puts every part back.
+- **Focus** (on the row under the mouse) shows that part on its own, framed. The size read-out, the bounding box
+  and Ctrl+Shift+C are then the part's. The arrows on the card step to the parts before and after it.
+- **Back to the assembly** (or **Esc**) returns to the whole model exactly as it was: the same parts shown, see-through
+  and hidden, and the same view, even if the part was turned or laid flat meanwhile.
+
+A part with no name in the file is numbered; parts that share a name are told apart as `pin (1)`, `pin (2)`.
+Opening another file starts with every part shown; saving the same file again (or F5) keeps them as they were.
+While comparing, the list is put away and both models are drawn whole in the overlay. Each part is analysed on its
+own, so two parts that touch keep their own edges. STEP and IGES assemblies are shown as one part for now: the
+STEP reader does not yet pass the part boundaries on.
 
 ### Recent files
 

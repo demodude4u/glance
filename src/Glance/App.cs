@@ -22,7 +22,7 @@ internal static unsafe partial class App
 
     // Model
     static Mesh? _mesh;
-    static string? _path;
+    static string? _path, _shownPath;       // the file being opened or on screen; the file the model on screen came from
     static int _loadGen;
     static bool _loading;
     static string _loadName = "", _loadStage = "";
@@ -324,6 +324,8 @@ internal static unsafe partial class App
         _mesh = m; _error = null;
         DropFacts();
         R.Upload(m);
+        PartsLoaded(old, m, old != null && _shownPath != null && _path != null && SamePath(_shownPath, _path));     // AppParts.cs: the same file again keeps its parts as they were
+        _shownPath = _path;
         bool keep = reload && old!.YUp == m.YUp;
         float radius0 = _radius; Vector3 center0 = _center;
         _layFlat = false; _velYaw = _velPitch = 0;
@@ -453,11 +455,13 @@ internal static unsafe partial class App
 
     static Cam FitCam(float yaw, float pitch)
     {
-        // Tightest distance at which all eight corners of the bounding box stay inside the view.
-        var c = new Cam { Target = _center, Yaw = yaw, Pitch = pitch, Dist = 1 };
+        // Tightest distance at which all eight corners of the bounding box stay inside the view. In an assembly's
+        // focus view the box is the focused part's (AppParts.cs).
+        FramedBox(out Vector3 lo, out Vector3 hi);
+        var c = new Cam { Target = (lo + hi) * 0.5f, Yaw = yaw, Pitch = pitch, Dist = 1 };
         Basis(c, out var dir, out var right, out var up);
         float aspect = _w / (float)_h, t = MathF.Tan(Fov / 2), dist = 0;
-        Vector3 h = (_wMax - _wMin) * 0.5f;
+        Vector3 h = (hi - lo) * 0.5f;
         for (int i = 0; i < 8; i++)
         {
             var rel = new Vector3((i & 1) == 0 ? -h.X : h.X, (i & 2) == 0 ? -h.Y : h.Y, (i & 4) == 0 ? -h.Z : h.Z);
@@ -465,7 +469,7 @@ internal static unsafe partial class App
             dist = MathF.Max(dist, z + MathF.Abs(Vector3.Dot(rel, right)) / (t * aspect));
             dist = MathF.Max(dist, z + MathF.Abs(Vector3.Dot(rel, up)) / t);
         }
-        c.Dist = MathF.Max(dist * 1.22f, _radius * 0.01f);
+        c.Dist = MathF.Max(dist * 1.22f, MathF.Max(h.Length(), _radius * 0.001f) * 0.01f);
         return c;
     }
 
@@ -663,7 +667,9 @@ internal static unsafe partial class App
     static void Render(bool hud, bool toWindow = true)
     {
         if (_w <= 0 || _h <= 0) return;
+        SetPartRuns(whole: true);
         if (RenderOverlay(hud, toWindow)) return;       // comparing, both models drawn together (AppCompare.cs)
+        SetPartRuns(whole: false);                      // an assembly's see-through and hidden parts (AppParts.cs)
         bool studio = _style >= 4 && _mesh != null && R.HasMesh;
         // Each mode's own options (see AppOptions.cs). Only the mode that is on is asked, so the others are never set up.
         int light = 0, surface = 1, backdrop = 0;
@@ -827,6 +833,7 @@ internal static unsafe partial class App
         Mesh? m = _mesh;
         File.WriteAllText(Path.Combine(dir, $"shot{n}.txt"), string.Join('\n',
             TestState(),                    // compare and recent files (AppCompare.cs)
+            PartsState(),                   // an assembly's parts (AppParts.cs)
             $"file={(_path != null ? Path.GetFileName(_path) : "")}", $"error={_error}", $"tris={m?.TriCount ?? 0}",
             $"yaw={_cur.Yaw:0.0000}", $"pitch={_cur.Pitch:0.0000}", $"dist={_cur.Dist:0.0000}",
             $"target={_cur.Target.X:0.000},{_cur.Target.Y:0.000},{_cur.Target.Z:0.000}", $"radius={_radius:0.000}",

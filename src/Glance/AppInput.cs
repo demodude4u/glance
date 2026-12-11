@@ -138,6 +138,7 @@ internal static unsafe partial class App
                 var pt = new POINT { X = mx, Y = my };
                 ScreenToClient(hwnd, &pt);
                 float notches = (short)((wp >> 16) & 0xFFFF) / 120f;
+                if (PartsWheel(pt.X, pt.Y, notches)) return true;          // over the parts list: scroll it
                 if (_section != 0 && ((wp & 0x8) != 0 || KeyDown(VK_CONTROL)))
                 {
                     _sectionPos = Math.Clamp(_sectionPos + notches * (KeyDown(VK_SHIFT) ? 0.002f : 0.02f), 0, 1);
@@ -239,12 +240,14 @@ internal static unsafe partial class App
                 else if (_layFlat) { _layFlat = false; _hover = null; }
                 else if (_measure && (_selA != null || _selB != null)) ClearMeasure();
                 else if (_measure) { _measure = false; ClearMeasure(); }
+                else if (Focused) EndFocus();                   // a part on its own: back to the assembly (AppParts.cs)
                 else if (Comparing) EndCompare();
                 else if (_section != 0) _section = 0;
                 else PostMessageW(_hwnd, WM_CLOSE, 0, 0);
                 break;
             case 'M': _layFlat = false; ToggleMeasure(); break;
             case 'L': ToggleLayFlat(); break;
+            case 'A': TogglePartsList(); break;
             case 'X':
                 if (_mesh == null) break;
                 if (KeyDown(VK_SHIFT) && _section != 0) { _sectionFlip = !_sectionFlip; Toast("Section flipped"); }

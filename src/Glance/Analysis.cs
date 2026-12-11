@@ -22,7 +22,15 @@ internal static class Analysis
         float[] pos = m.Pos; uint[]? idx = m.Idx; uint[]? faceId = m.FaceId;
         if (T == 0 || T > MaxTris) return;
 
-        // 1. Weld vertices that share a position (quantised to a millionth of the model size).
+        // 1. Weld vertices that share a position (quantised to a millionth of the model size). In an assembly only
+        //    within a part: two parts that touch stay two, so their edges, faces and measurements stay their own.
+        int[]? vpart = null;
+        if (m.Parts != null)
+        {
+            vpart = new int[V];
+            for (int p = 0; p < m.Parts.Length; p++)
+                Array.Fill(vpart, p, Math.Min(m.Parts[p].FirstVert, V), Math.Max(0, Math.Min(m.Parts[p].VertCount, V - m.Parts[p].FirstVert)));
+        }
         float diag = (m.Max - m.Min).Length();
         double inv = diag > 0 ? 1.0 / (diag * 2e-6) : 1.0;
         Vector3 min = m.Min;
@@ -34,6 +42,7 @@ internal static class Analysis
         {
             int qx = (int)Math.Round((pos[i * 3] - min.X) * inv), qy = (int)Math.Round((pos[i * 3 + 1] - min.Y) * inv), qz = (int)Math.Round((pos[i * 3 + 2] - min.Z) * inv);
             uint h = (uint)qx * 73856093u ^ (uint)qy * 19349663u ^ (uint)qz * 83492791u;
+            if (vpart != null) h ^= (uint)vpart[i] * 2654435761u;
             h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12;
             int s = (int)(h & (uint)mask);
             while (true)
@@ -41,7 +50,7 @@ internal static class Analysis
                 int e = slots[s];
                 if (e == 0) { slots[s] = i + 1; remap[i] = i; break; }
                 int j = e - 1;
-                if ((int)Math.Round((pos[j * 3] - min.X) * inv) == qx && (int)Math.Round((pos[j * 3 + 1] - min.Y) * inv) == qy && (int)Math.Round((pos[j * 3 + 2] - min.Z) * inv) == qz)
+                if ((vpart == null || vpart[i] == vpart[j]) && (int)Math.Round((pos[j * 3] - min.X) * inv) == qx && (int)Math.Round((pos[j * 3 + 1] - min.Y) * inv) == qy && (int)Math.Round((pos[j * 3 + 2] - min.Z) * inv) == qz)
                 { remap[i] = j; break; }
                 s = (s + 1) & mask;
             }
@@ -139,7 +148,17 @@ internal static class Analysis
         if (lines == 0 || lines > 3_000_000 || (total > 20000 && lines > total * 0.6)) return;
         float[] el = new float[lines * 6];
         int[] sv = new int[lines * 2];
-        int w = 0, q = 0;
+        // In an assembly the segments are laid out part by part, so each part's edges are one run that can be drawn
+        // or left out with it. Every segment belongs to one part, since nothing is welded across parts.
+        int parts = m.Parts?.Length ?? 0;
+        int[] at = new int[parts + 1];
+        if (parts > 0)
+        {
+            for (int s = 0; s < ecap; s++)
+                if (keys[s] != 0 && !((info[s] & 3) == 2 && (info[s] & 0x80) == 0)) at[m.PartOf(first[s]) + 1]++;
+            for (int p = 0; p < parts; p++) at[p + 1] += at[p];
+        }
+        int[] next = (int[])at.Clone();
         for (int s = 0; s < ecap; s++)
         {
             ulong k = keys[s];
@@ -147,11 +166,14 @@ internal static class Analysis
             int count = info[s] & 3;
             if (count == 2 && (info[s] & 0x80) == 0) continue;
             int lo = (int)(k >> 32) - 1, hi = (int)(k & 0xFFFFFFFF) - 1;
-            sv[q++] = lo; sv[q++] = hi;
+            int i = parts > 0 ? next[m.PartOf(first[s])]++ : next[0]++;
+            sv[i * 2] = lo; sv[i * 2 + 1] = hi;
+            int w = i * 6;
             el[w++] = pos[lo * 3]; el[w++] = pos[lo * 3 + 1]; el[w++] = pos[lo * 3 + 2];
-            el[w++] = pos[hi * 3]; el[w++] = pos[hi * 3 + 1]; el[w++] = pos[hi * 3 + 2];
+            el[w++] = pos[hi * 3]; el[w++] = pos[hi * 3 + 1]; el[w] = pos[hi * 3 + 2];
         }
         keys = null!; first = second = null!; info = null!;
+        if (parts > 0) m.PartEdges = at;
         m.SegVerts = sv;
         BuildChains(m, sv, pos);
         m.EdgeLines = el;
@@ -254,23 +276,34 @@ internal static class Analysis
 
     /// <summary>
     /// Nearest hit of a ray against the mesh (model space). <paramref name="clip"/> is the section plane
-    /// (xyz·p + w ≥ 0 is visible); hits on the cut-away side are ignored.
+    /// (xyz·p + w ≥ 0 is visible); hits on the cut-away side are ignored. In an assembly only the parts drawn solid
+    /// can be hit: the ray passes through hidden and see-through ones.
     /// </summary>
     public static bool Raycast(Mesh m, Vector3 o, Vector3 d, Vector4? clip, out Vector3 hit, out int tri, out float distance)
     {
-        int T = m.TriCount;
+        var chunks = new List<(int From, int To)>();
+        int T = 0;
+        foreach (var (from, to) in m.SolidRuns())
+        {
+            T += to - from;
+            for (int c = from; c < to; c += 65536) chunks.Add((c, Math.Min(to, c + 65536)));
+        }
         float best = float.MaxValue; int bestTri = -1;
         if (T > 200_000)
         {
             object gate = new();
-            Parallel.For(0, (T + 65535) / 65536, chunk =>
+            Parallel.For(0, chunks.Count, i =>
             {
-                int from = chunk * 65536, to = Math.Min(T, from + 65536);
-                Scan(m, o, d, clip, from, to, out float b, out int bt);
+                Scan(m, o, d, clip, chunks[i].From, chunks[i].To, out float b, out int bt);
                 if (bt >= 0) lock (gate) { if (b < best) { best = b; bestTri = bt; } }
             });
         }
-        else Scan(m, o, d, clip, 0, T, out best, out bestTri);
+        else
+            foreach (var (from, to) in chunks)
+            {
+                Scan(m, o, d, clip, from, to, out float b, out int bt);
+                if (bt >= 0 && b < best) { best = b; bestTri = bt; }
+            }
         hit = o + d * best; tri = bestTri; distance = best;
         return bestTri >= 0;
     }

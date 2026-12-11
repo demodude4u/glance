@@ -346,6 +346,7 @@ internal static unsafe partial class App
                 case 8: CycleShading(); break;
                 case 9: TogglePicture(); break;
                 case >= ActCompare and < 60: CompareAction(b.Action); break;
+                case >= ActParts and < 70 or >= ActPartRow: PartsAction(b.Action); break;
                 case >= 100: CycleOption(b.Action - 100); break;
             }
             Invalidate();
@@ -380,6 +381,10 @@ internal static unsafe partial class App
         string[] labels = ["Measure", _section == 0 ? "Section" : "Section " + "XYZ"[_section - 1], "Box", "Lay flat", "Ortho", ShadingName, UnitButton, "Compare"];
         bool[] on = [_measure, _section != 0, _box, _layFlat, _ortho, false, false, Comparing];
         int[] actions = [0, 1, 2, 6, 7, 8, 3, ActCompare];
+        if (HasParts && !Comparing)         // an assembly: its parts list (AppParts.cs)
+        {
+            labels = [.. labels, "Parts"]; on = [.. on, PartsListOpen || Focused]; actions = [.. actions, ActParts];
+        }
         float x = m, y = m, h = 32 * s, pad = 14 * s, gap = 6 * s;
         // In a narrow window the buttons wrap onto more lines. The first line stops short of the Picture button
         // (top right); the lines under it can use the whole width.
@@ -556,7 +561,8 @@ internal static unsafe partial class App
     }
 
     /// <summary>Size as it stands on the ground: the file's own axes, or the turned model after "Lay flat".</summary>
-    static Vector3 ShownSize() => _customOrient ? OwnMax - OwnMin : _mesh!.Max - _mesh.Min;
+    static Vector3 ShownSize() => FocusBox(out Vector3 lo, out Vector3 hi, out _) ? hi - lo      // in focus, the part's (AppParts.cs)
+        : _customOrient ? OwnMax - OwnMin : _mesh!.Max - _mesh.Min;
 
     static void BoxDims(float s)
     {
@@ -564,6 +570,7 @@ internal static unsafe partial class App
         // Otherwise: the box in the file's own axes.
         bool custom = _customOrient;
         Vector3 lo = custom ? OwnMin : _mesh!.Min, hi = custom ? OwnMax : _mesh!.Max;
+        if (FocusBox(out Vector3 flo, out Vector3 fhi, out _)) { lo = flo; hi = fhi; }        // in focus, the part's box
         Matrix4x4 toClip = custom ? _vp : _mvp;
         Vector3 C(int i) => new((i & 1) == 0 ? lo.X : hi.X, (i & 2) == 0 ? lo.Y : hi.Y, (i & 4) == 0 ? lo.Z : hi.Z);
         Vector4 line = new(_theme.Dim.X, _theme.Dim.Y, _theme.Dim.Z, 0.55f);

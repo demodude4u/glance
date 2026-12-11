@@ -1717,6 +1717,67 @@ def recent_tests(exe, S, env, out):
     check("and that file is now the newest", listed()[0] == "knot.stl", listed()[0])
 
 
+def assembly_tests(exe, S, env, out):
+    """Assemblies: the parts list, each part stepping through shown, see-through and hidden, focus and back."""
+    print("== Part 10: assemblies ==")
+    e_, _ = themed_env(env, out, "parts", "theme=dark\nseenHint=1\n")
+    view = ("yaw", "pitch", "dist", "target")
+    s = Session(exe, S("parts.glb"), e_, out)
+    try:
+        a = s.shot("parts-open")
+        rows = spots_of(a, "partRows")
+        check("a multi-part glTF lists its parts by name, repeated and missing names told apart",
+              a["parts"] == "5" and a["partNames"] == "base|lid|pin (1)|pin (2)|spacer" and len(rows) == 5, a["partNames"])
+        check("the list is open, with a Parts button on the toolbar", a["partsList"] == "True" and a["partsCard"] != "0,0,0,0" and "60" in spots_of(a), a["partsCard"])
+        check("the parts are not welded to each other", int(a["edgeLines"]) > 0 and a["partEdgeRuns"] == "5", a["edgeLines"])
+        seen = []
+        for i in range(3):
+            press_at(s, rows["0"])
+            seen.append(s.shot("parts-cycle-%d" % i)["partStates"])
+        check("a click steps a part from shown to see-through to hidden and back", seen == ["10000", "20000", "00000"], " ".join(seen))
+
+        press_at(s, rows["1"]); press_at(s, rows["2"]); press_at(s, rows["2"])
+        before = s.shot("parts-set")
+        check("each part keeps its own state", before["partStates"] == "01200", before["partStates"])
+        s.post(WM_MOUSEMOVE, 0, s.xy(*rows["3"]))
+        hover = s.shot("parts-hover")
+        focus = spots_of(hover).get(str(2_000_000 + 3))
+        check("a row under the mouse offers Focus", focus is not None, hover["buttons"][-200:])
+        if focus:
+            press_at(s, focus)
+            f_ = s.shot("parts-focus")
+            check("Focus shows one part alone, framed, with its own size", f_["partFocus"] == "3" and f_["sizeText"] == "6.00 × 30.00 × 6.00 mm"
+                  and f_["dist"] != before["dist"], "%s, %s" % (f_["partFocus"], f_["sizeText"]))
+            s.key(0x1B)
+            b = s.shot("parts-back-esc")
+            check("Esc goes back to the assembly exactly as it was", b["partFocus"] == "-1" and b["partStates"] == before["partStates"]
+                  and all(b[k] == before[k] for k in view), "%s %s" % (b["partStates"], b["dist"]))
+            press_at(s, focus)
+            f_ = s.shot("parts-focus-again")
+            back = spots_of(f_).get("63")
+            check("in focus the card has a way back", back is not None, f_["partsCard"])
+            if back:
+                press_at(s, back)
+                b = s.shot("parts-back-button")
+                check("and the button goes back the same way", b["partFocus"] == "-1" and all(b[k] == before[k] for k in view), b["dist"])
+        s.key(0x74)
+        r = s.shot("parts-reloaded")
+        check("reloading the same file keeps the parts as they were", r["partStates"] == "01200", r["partStates"])
+        s.key("A")
+        c = s.shot("parts-closed")
+        check("A puts the list away", c["partsList"] == "False" and c["partsCard"] == "0,0,0,0", c["partsCard"])
+        s.key("A")
+    finally:
+        s.close()
+
+    s = Session(exe, S("knot.stl"), e_, out)
+    try:
+        a = s.shot("parts-single")
+        check("a model of one piece has no list and no Parts button", a["parts"] == "0" and a["partsCard"] == "0,0,0,0" and "60" not in spots_of(a), a["partsCard"])
+    finally:
+        s.close()
+
+
 def ImageChops_diff(png_a, png_b, spot):
     """True if two shots differ around a point (a hover highlight)."""
     from PIL import ImageChops
@@ -1845,6 +1906,7 @@ def main():
     recent_tests(exe, S, env, out)
     update_indicator_tests(exe, S, env, out)
     details_and_reload_tests(exe, S, env, out)
+    assembly_tests(exe, S, env, out)
 
     failed = [r for r in results if not r[1]]
     print("\n%d checks, %d failed" % (len(results), len(failed)))

@@ -39,8 +39,63 @@ internal sealed class Mesh
     public double Area, Volume;
     public bool Closed, Analyzed;
 
+    // An assembly: the named pieces of a multi-part file (glTF nodes, 3MF objects), in the order the file gives them.
+    // Null for a model of one piece. How each is shown is the viewer's choice, kept here so that it stays with the
+    // model (a compare flip and back keeps it); a new file starts with every part shown.
+    public Part[]? Parts;
+    public byte[]? PartState;           // per part: 0 shown, 1 see-through, 2 hidden
+    public int PartFocus = -1;          // the part shown alone, or -1 for the whole assembly
+    public int[]? PartEdges;            // per part: its first feature segment (Analysis sorts the segments by part); one more at the end
+
     public int VertexCount => Pos.Length / 3;
     public int TriCount => Idx != null ? Idx.Length / 3 : Pos.Length / 9;
+
+    /// <summary>Is this part drawn solid now, so that clicks and the measuring tools can land on it?</summary>
+    public bool PartSolid(int p) => PartFocus >= 0 ? p == PartFocus : PartState == null || PartState[p] == 0;
+
+    /// <summary>
+    /// The runs of triangles (or, with <paramref name="segments"/>, of feature segments) that can be clicked: those of
+    /// the parts drawn solid. The whole mesh as one run when it has no parts.
+    /// </summary>
+    public List<(int From, int To)> SolidRuns(bool segments = false)
+    {
+        var runs = new List<(int, int)>();
+        int total = segments ? (SegVerts?.Length ?? 0) / 2 : TriCount;
+        if (Parts == null || (segments && PartEdges == null)) { runs.Add((0, total)); return runs; }
+        for (int p = 0; p < Parts.Length; p++)
+        {
+            if (!PartSolid(p)) continue;
+            int from = segments ? PartEdges![p] : Parts[p].FirstTri, to = segments ? PartEdges![p + 1] : Parts[p].FirstTri + Parts[p].TriCount;
+            from = Math.Min(from, total); to = Math.Min(to, total);
+            if (to <= from) continue;
+            if (runs.Count > 0 && runs[^1].Item2 == from) runs[^1] = (runs[^1].Item1, to);       // neighbours join up
+            else runs.Add((from, to));
+        }
+        return runs;
+    }
+
+    /// <summary>The part a triangle belongs to, or -1 when the model has no parts.</summary>
+    public int PartOf(int tri)
+    {
+        if (Parts == null) return -1;
+        int lo = 0, hi = Parts.Length - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (Parts[mid].FirstTri <= tri) lo = mid; else hi = mid - 1;
+        }
+        return lo;
+    }
+
+    /// <summary>A part's box in the file's own axes, measured from its triangles.</summary>
+    public void PartBounds(int p, out Vector3 min, out Vector3 max)
+    {
+        min = new Vector3(float.MaxValue); max = new Vector3(float.MinValue);
+        Part part = Parts![p];
+        for (int t = part.FirstTri; t < part.FirstTri + part.TriCount; t++)
+            for (int k = 0; k < 3; k++) { Vector3 v = P(Corner(t, k)); min = Vector3.Min(min, v); max = Vector3.Max(max, v); }
+        if (min.X > max.X) { min = Min; max = Max; }
+    }
 
     public int Corner(int tri, int k) => Idx != null ? (int)Idx[tri * 3 + k] : tri * 3 + k;
     public System.Numerics.Vector3 P(int v) => new(Pos[v * 3], Pos[v * 3 + 1], Pos[v * 3 + 2]);
@@ -58,6 +113,13 @@ internal sealed class Mesh
         if (min.X > max.X) { min = Vector3.Zero; max = Vector3.Zero; }
         Min = min; Max = max;
     }
+}
+
+/// <summary>One named piece of an assembly. Its triangles and its vertices are each one unbroken run in the mesh.</summary>
+internal sealed class Part
+{
+    public string Name = "";
+    public int FirstTri, TriCount, FirstVert, VertCount;
 }
 
 /// <summary>Growable buffers without List&lt;T&gt; overhead.</summary>
@@ -92,8 +154,45 @@ internal sealed class MeshBuilder
     Buf<float> _pos = new(1024), _nrm = new(16);
     Buf<uint> _col = new(16), _idx = new(1024);
     bool _noNormals, _colors;
+    readonly List<(string Name, int Tri, int Vert)> _parts = new();
 
     public int TriCount => _idx.N / 3;
+
+    /// <summary>What is added from here on is one named part of an assembly, until the next part begins.</summary>
+    public void BeginPart(string name)
+    {
+        if (_parts.Count == 0 && _idx.N > 0) _parts.Add(("", 0, 0));          // something came before the first named part
+        _parts.Add((name, TriCount, _pos.N / 3));
+    }
+
+    /// <summary>The parts that hold triangles, named; null when there are fewer than two.</summary>
+    Part[]? FinishParts(bool perTriangle)
+    {
+        var list = new List<Part>();
+        for (int i = 0; i < _parts.Count; i++)
+        {
+            int t0 = _parts[i].Tri, t1 = i + 1 < _parts.Count ? _parts[i + 1].Tri : TriCount;
+            int v0 = _parts[i].Vert, v1 = i + 1 < _parts.Count ? _parts[i + 1].Vert : _pos.N / 3;
+            if (t1 <= t0) continue;
+            list.Add(new Part
+            {
+                Name = _parts[i].Name.Trim(), FirstTri = t0, TriCount = t1 - t0,
+                FirstVert = perTriangle ? t0 * 3 : v0, VertCount = perTriangle ? (t1 - t0) * 3 : v1 - v0,
+            });
+        }
+        if (list.Count < 2) return null;
+        // Every part gets a name it can be told apart by: unnamed ones are numbered, repeated names counted.
+        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Name.Length == 0) list[i].Name = $"Part {i + 1}";
+            seen[list[i].Name] = seen.GetValueOrDefault(list[i].Name) + 1;
+        }
+        var count = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (Part p in list)
+            if (seen[p.Name] > 1) { int n = count[p.Name] = count.GetValueOrDefault(p.Name) + 1; p.Name += $" ({n})"; }
+        return list.ToArray();
+    }
 
     /// <param name="nrm">Per-vertex normals, or null. One part without them and the whole mesh is shaded like an STL.</param>
     /// <param name="col">Per-vertex colours, or null to give the whole part <paramref name="flat"/> (0 = no colour).</param>
@@ -162,7 +261,7 @@ internal sealed class MeshBuilder
             if (!(l > 0.25f)) normals = false;               // blank or broken normals: better none than a black part
         }
         if (normals)
-            return new Mesh { Pos = _pos.ToArray(), Nrm = _nrm.ToArray(), Col = _colors ? _col.ToArray() : null, Idx = _idx.ToArray() };
+            return new Mesh { Pos = _pos.ToArray(), Nrm = _nrm.ToArray(), Col = _colors ? _col.ToArray() : null, Idx = _idx.ToArray(), Parts = FinishParts(false) };
 
         // No normals to trust: three vertices of its own for every triangle, exactly like an STL.
         float[] pos = new float[(long)n * 3];
@@ -173,6 +272,6 @@ internal sealed class MeshBuilder
             pos[k * 3] = p[a]; pos[k * 3 + 1] = p[a + 1]; pos[k * 3 + 2] = p[a + 2];
             if (col != null) col[k] = _col.A[ix[k]];
         }
-        return new Mesh { Pos = pos, Col = col };
+        return new Mesh { Pos = pos, Col = col, Parts = FinishParts(true) };       // the triangles keep their order, so the parts keep their runs
     }
 }

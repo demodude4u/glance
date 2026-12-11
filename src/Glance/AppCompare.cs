@@ -94,6 +94,7 @@ internal static unsafe partial class App
     {
         if (_mesh == null || _path == null || _loading) return;
         try { path = Path.GetFullPath(path); } catch { return; }
+        EndFocus(say: false);               // a compare is of whole models: a focused part goes back to its assembly first
         if (_cmp)                           // already comparing: the newcomer replaces the second, the first stays
         {
             float cut = SectionAt();
@@ -472,6 +473,7 @@ internal static unsafe partial class App
     static bool HoverExtra(int mx, int my)
     {
         if (_mesh == null) return RecentHover(mx, my);
+        if (PartsHover(mx, my)) return true;                // an assembly's parts list (AppParts.cs)
         return _cmp && mx >= _cmpCard.X - 4 && mx <= _cmpCard.X + _cmpCard.W + 4 && my >= _cmpCard.Y - 4 && my <= _cmpCard.Y + _cmpCard.H + 4;
     }
 

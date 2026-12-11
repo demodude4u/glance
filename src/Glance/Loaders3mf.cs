@@ -23,6 +23,7 @@ internal static unsafe partial class Loaders
         public Buf<float> V = new(64);
         public Buf<uint> T = new(64);
         public List<(string Model, int Id, Matrix4x4 M)>? Parts;        // components: other objects placed inside this one
+        public string Name = "";
     }
 
     sealed class Model3mf
@@ -48,13 +49,17 @@ internal static unsafe partial class Loaders
             return m;
         }
 
-        public void Place(string model, int id, Matrix4x4 m, int depth)
+        /// <param name="partDepth">The depth whose objects each begin a part of the assembly; -1 for none.</param>
+        public void Place(string model, int id, Matrix4x4 m, int depth, int partDepth = -1)
         {
             if (depth > 32 || --Budget < 0 || !Model(model).Objects.TryGetValue(id, out Object3mf? o)) return;
+            if (depth == partDepth) Mesh.BeginPart(o.Name);
             if (o.T.N > 0) Mesh.Add(o.V.A, o.V.N / 3, null, null, 0, o.T.A, o.T.N, m);
             if (o.Parts != null)
-                foreach (var (pm, pid, pt) in o.Parts) Place(pm, pid, pt * m, depth + 1);
+                foreach (var (pm, pid, pt) in o.Parts) Place(pm, pid, pt * m, depth + 1, partDepth);
         }
+
+        public Object3mf? Find(string model, int id) => Model(model).Objects.GetValueOrDefault(id);
     }
 
     static Mesh Read3mf(string path)
@@ -76,9 +81,13 @@ internal static unsafe partial class Loaders
         if (root == null) throw new InvalidDataException("There is no 3D model in this 3MF file.");
 
         Model3mf main = pack.Model(root);
-        foreach (var (model, id, m) in main.Items) pack.Place(model, id, m, 0);
+        // The parts of the assembly are the objects the build places. A build of one object made of components
+        // (an assembly saved as one object) has those components as its parts instead.
+        int partDepth = 0;
+        if (main.Items.Count == 1 && pack.Find(main.Items[0].Model, main.Items[0].Id) is { Parts.Count: > 1 } only && only.T.N == 0) partDepth = 1;
+        foreach (var (model, id, m) in main.Items) pack.Place(model, id, m, 0, partDepth);
         if (pack.Mesh.TriCount == 0)                                    // no build to go by: show every object as it is
-            foreach (int id in main.Objects.Keys) pack.Place(root, id, Matrix4x4.Identity, 0);
+            foreach (int id in main.Objects.Keys) pack.Place(root, id, Matrix4x4.Identity, 0, 0);
 
         Mesh mesh = pack.Mesh.Finish(UnitToMm(main.Unit));
         mesh.FileUnit = main.Unit;
@@ -153,7 +162,7 @@ internal static unsafe partial class Loaders
                 obj = null;
                 if (x.Value("id"u8) is string id && int.TryParse(id, out int n))
                 {
-                    var o = new Object3mf();
+                    var o = new Object3mf { Name = x.Value("name"u8) ?? "" };
                     model.Objects[n] = o;
                     if (!x.Empty) obj = o;
                 }

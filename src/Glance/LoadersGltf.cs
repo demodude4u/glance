@@ -195,11 +195,16 @@ internal static unsafe partial class Loaders
             if ((uint)index >= (uint)nodeCount || seen[index] || nodes![index] is not Json node) continue;
             seen[index] = true;
             Matrix4x4 world = GltfLocal(node) * parent;
-            if (node["mesh"] != null) GltfMesh(g, meshes?[node.Int("mesh", -1)], world);
+            if (node["mesh"] != null)
+            {
+                Json? mesh = meshes?[node.Int("mesh", -1)];
+                g.Mesh.BeginPart(node["name"]?.Str ?? mesh?["name"]?.Str ?? "");      // each node with a mesh is one part of the assembly
+                GltfMesh(g, mesh, world);
+            }
             for (int k = (node["children"]?.Count ?? 0) - 1; k >= 0; k--) todo.Push((node["children"]![k]!.AsInt(-1), world));
         }
         if (nodeCount == 0)                                   // meshes with no scene around them
-            for (int i = 0; i < (meshes?.Count ?? 0); i++) GltfMesh(g, meshes![i], Matrix4x4.Identity);
+            for (int i = 0; i < (meshes?.Count ?? 0); i++) { g.Mesh.BeginPart(meshes![i]?["name"]?.Str ?? ""); GltfMesh(g, meshes[i], Matrix4x4.Identity); }
 
         // glTF is in meters with Y up; Glance works in millimeters.
         Mesh m = g.Mesh.Finish(1000f);

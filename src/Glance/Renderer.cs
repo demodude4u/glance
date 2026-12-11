@@ -253,10 +253,81 @@ internal sealed unsafe partial class Renderer
 
     static void Mat(uint prog, string name, Matrix4x4 m) => UniformMatrix4fv(Loc(prog, name), 1, 0, (float*)&m);
 
+    // An assembly with some parts see-through or hidden: the runs of triangles, and of edge segments, to draw solid
+    // and to draw as glass, as (from, to) pairs. Null draws the whole mesh solid. Set by the viewer for every frame.
+    int[]? _solidTris, _ghostTris, _solidSegs, _ghostSegs;
+
+    public void Parts(int[]? solidTris, int[]? ghostTris, int[]? solidSegs, int[]? ghostSegs)
+    {
+        _solidTris = solidTris; _ghostTris = ghostTris; _solidSegs = solidSegs; _ghostSegs = ghostSegs;
+    }
+
     void DrawGeometry()
     {
+        if (_solidTris != null) { DrawTris(_solidTris); return; }
         if (_meshIdx > 0) glDrawElements(TRIANGLES, _meshIdx, UNSIGNED_INT, null);
         else glDrawArrays(TRIANGLES, 0, _meshVerts - _meshVerts % 3);
+    }
+
+    void DrawTris(int[] runs)
+    {
+        int tris = _meshIdx > 0 ? _meshIdx / 3 : _meshVerts / 3;
+        for (int i = 0; i + 1 < runs.Length; i += 2)
+        {
+            int from = Math.Min(runs[i], tris), n = Math.Min(runs[i + 1], tris) - from;
+            if (n <= 0) continue;
+            if (_meshIdx > 0) glDrawElements(TRIANGLES, n * 3, UNSIGNED_INT, (void*)((nint)from * 12));
+            else glDrawArrays(TRIANGLES, from * 3, n * 3);
+        }
+    }
+
+    /// <summary>The feature edges: all of them, or the given runs of segments.</summary>
+    void DrawEdges(int[]? runs)
+    {
+        if (runs == null) { glDrawArrays(LINES, 0, _edgeVerts); return; }
+        int segs = _edgeVerts / 2;
+        for (int i = 0; i + 1 < runs.Length; i += 2)
+        {
+            int from = Math.Min(runs[i], segs), n = Math.Min(runs[i + 1], segs) - from;
+            if (n > 0) glDrawArrays(LINES, from * 2, n * 2);
+        }
+    }
+
+    /// <summary>
+    /// The see-through parts of an assembly, drawn after the rest as faint glass that thickens toward its outline,
+    /// with their edges faint too. They write no depth, so what is behind them stays visible and clickable.
+    /// </summary>
+    void Ghosts(Matrix4x4 mv, Matrix4x4 mvp, Vector3 baseColor, bool useFileColors, bool ortho, Vector4 edgeColor, float lineWidth, Vector4? clip, bool edges)
+    {
+        if (_ghostTris == null || _ghostTris.Length == 0) return;
+        glEnable(DEPTH_TEST); glDepthFunc(LEQUAL); glDepthMask(0);
+        glEnable(BLEND); BlendFuncSeparate(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE, ONE_MINUS_SRC_ALPHA);
+        if (clip.HasValue) glEnable(CLIP_DISTANCE0);
+        UseProgram(_mesh);
+        Mat(_mesh, "uMV", mv); Mat(_mesh, "uMVP", mvp);
+        Uniform3f(Loc(_mesh, "uBase"), baseColor.X, baseColor.Y, baseColor.Z);
+        Uniform1f(Loc(_mesh, "uFlat"), _hasNrm ? 0 : 1);
+        Uniform1f(Loc(_mesh, "uUseCol"), useFileColors && _hasCol ? 1 : 0);
+        Uniform1f(Loc(_mesh, "uOrtho"), ortho ? 1 : 0);
+        Uniform1f(Loc(_mesh, "uRim"), 0);
+        Uniform4f(Loc(_mesh, "uCut"), 0, 0, 0, 0);
+        Uniform1f(Loc(_mesh, "uStyle"), 2);                       // the X-ray glass, thinner
+        Uniform4f(Loc(_mesh, "uMode"), 0.14f, 0.36f, 0, 0);
+        Clip(_mesh, clip);
+        BindVertexArray(_meshVao);
+        DrawTris(_ghostTris);
+        if (edges && _edgeVerts > 0 && _ghostSegs != null)
+        {
+            glLineWidth(lineWidth);
+            UseProgram(_line);
+            Mat(_line, "uMVP", mvp); Clip(_line, clip);
+            Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W * 0.35f);
+            BindVertexArray(_edgeVao);
+            DrawEdges(_ghostSegs);
+        }
+        BindVertexArray(0);
+        glDisable(CLIP_DISTANCE0);
+        glDepthMask(1);
     }
 
     static void Clip(uint prog, Vector4? clip)
@@ -319,7 +390,12 @@ internal sealed unsafe partial class Renderer
         glDisable(POLYGON_OFFSET_FILL);
         if (xray || noFill) { glDepthMask(1); glDisable(DEPTH_TEST); }       // every edge shows, including the ones behind
 
-        if (!edges && !wire) { glDisable(CLIP_DISTANCE0); glEnable(DEPTH_TEST); return; }
+        if (!edges && !wire)
+        {
+            glDisable(CLIP_DISTANCE0); glEnable(DEPTH_TEST);
+            Ghosts(mv, mvp, baseColor, useFileColors, ortho, edgeColor, lineWidth, clip, false);
+            return;
+        }
         glEnable(BLEND); BlendFuncSeparate(SRC_ALPHA, ONE_MINUS_SRC_ALPHA, ONE, ONE_MINUS_SRC_ALPHA);
         glDepthMask(0);
         glLineWidth(lineWidth);
@@ -336,19 +412,20 @@ internal sealed unsafe partial class Renderer
         {
             Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W);
             BindVertexArray(_edgeVao);
-            glDrawArrays(LINES, 0, _edgeVerts);
+            DrawEdges(_solidSegs);
             if (hidden > 0 && !xray && !noFill)
             {
                 // The same edges again, but only where something is in front of them.
                 Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W * hidden);
                 glDepthFunc(GREATER);
-                glDrawArrays(LINES, 0, _edgeVerts);
+                DrawEdges(_solidSegs);
                 glDepthFunc(LEQUAL);
             }
         }
         glDisable(CLIP_DISTANCE0);
         glDepthMask(1);
         glEnable(DEPTH_TEST);
+        Ghosts(mv, mvp, baseColor, useFileColors, ortho, edgeColor, lineWidth, clip, edges);
     }
 
     public void Grid(Matrix4x4 vp, Vector3 center, float radius, float step, Vector4 color, float shadow)

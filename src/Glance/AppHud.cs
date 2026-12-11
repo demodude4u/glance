@@ -48,6 +48,7 @@ internal static partial class App
             if (_layFlat) { MeasureOverlay(s); LayFlatCard(s, m); }
             if (_measure) MeasureCard(s, m);
             HudExtras(s, m);                    // the compare card (AppCompare.cs)
+            PartsHud(s, m);                     // an assembly's parts list, or its focus card (AppParts.cs)
             if (_info) InfoCard(s, m);
             if (_fixUnits) FixUnitsCard(s);
             if (_weightPick) WeightCard(s);
@@ -70,7 +71,7 @@ internal static partial class App
         var parts = new List<(string Text, Vector4 Color)>
         {
             (Len3(d.X, d.Y, d.Z), _theme.Text),
-            ($"{mesh.TriCount:N0} triangles", _theme.Dim),
+            ($"{(Focused ? mesh.Parts![mesh.PartFocus].TriCount : mesh.TriCount):N0} triangles", _theme.Dim),     // in focus, the part's
             (Time(_loadMs), _theme.Dim),
         };
         float pad = 14 * s, gap = 22 * s, h = 32 * s, avail = MathF.Min(_w - m - 96 * s, _updLeft - 12 * s) - m;
@@ -199,6 +200,7 @@ internal static partial class App
         ("P", "Perspective / orthographic"), ("R", "Turntable"),
         ("M", "Measure: click faces, edges, corners"), ("L", "Lay flat: click the face to rest on"), ("X", "Section cut (Ctrl+scroll to move)"),
         ("D", "Compare with another file"), ("Space", "Comparing: flip between the two"),
+        ("A", "Parts of an assembly: hide, see through, focus"),
     ];
     static readonly (string Key, string What)[] HelpRight =
     [

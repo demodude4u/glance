@@ -26,6 +26,14 @@ The version number lives in `src\Directory.Build.props`. Each release is tagged 
   a PNG with no window: the model stood on a bed and seen from below, overhangs in amber to red and bridges in
   blue, with the areas and the largest spots printed as `NAME VALUE` lines. README, "Overhang pictures for
   scripts", has the options and the output.
+- **Assemblies.** A glTF or 3MF made of named parts gets a parts list (**A**, or the new **Parts** button). A click
+  on a part steps it from shown to see-through to hidden; see-through parts are faint glass, and neither they nor
+  hidden parts can be clicked, so measuring reaches the parts behind them. **Focus** shows one part on its own,
+  framed, with its own size; **Back to the assembly** or **Esc** returns to the whole model with the same parts
+  showing and the same view. Opening another file starts with every part shown; a reload keeps them. STEP and IGES
+  assemblies still show as one part.
+- Each part of a multi-part file is now analysed on its own, so parts that touch keep their own edges and faces
+  when measuring.
 - The installer on the release page now carries its version in the name, `Glance-X.Y.Z-Setup.exe`, so a copy
   kept after downloading says which version it is. The same file is attached as `Glance.Setup.exe` too: that is
   the name an installed Glance fetches when it updates itself, and it never changes.

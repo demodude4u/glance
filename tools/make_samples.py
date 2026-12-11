@@ -384,7 +384,69 @@ def write_gltf(path):
         json.dump(doc, f, indent=1)
 
 
+def cylinder(r, h, n=24):
+    """A closed cylinder standing on Y = 0 (glTF's up), faceted, as positions, normals and triangles."""
+    pos, nrm, tri = [], [], []
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        p0, p1 = (r * math.cos(a0), r * math.sin(a0)), (r * math.cos(a1), r * math.sin(a1))
+        b = len(pos)
+        side = norm((math.cos((a0 + a1) / 2), 0, math.sin((a0 + a1) / 2)))
+        pos += [(p0[0], 0, p0[1]), (p1[0], 0, p1[1]), (p1[0], h, p1[1]), (p0[0], h, p0[1])]; nrm += [side] * 4
+        tri += [(b, b + 2, b + 1), (b, b + 3, b + 2)]
+        b = len(pos)
+        pos += [(0, h, 0), (p0[0], h, p0[1]), (p1[0], h, p1[1]), (0, 0, 0), (p1[0], 0, p1[1]), (p0[0], 0, p0[1])]
+        nrm += [(0, 1, 0)] * 3 + [(0, -1, 0)] * 3
+        tri += [(b, b + 2, b + 1), (b + 3, b + 5, b + 4)]
+    return pos, nrm, tri
+
+
+def write_glb_parts(path):
+    """An assembly of five named parts, meters, Y up: a 60 x 40 x 10 mm base, a 60 x 40 x 4 mm lid resting on it
+    (the two touch along the whole seam, and must not be welded together), two pins of 6 mm diameter and 30 mm
+    height that share one name, and a spacer named only by its mesh. 60 x 30 x 40 mm over all in the file's axes
+    (X, Y up, Z). Triangles: base 12, lid 12, each pin 96, spacer 12; 228 in all."""
+    meshes, blobs, acc = [], [], []
+
+    def add(shape, colour):
+        pos, nrm, tri = shape
+        k = len(blobs)
+        blobs.extend([b"".join(struct.pack("<3f", *p) for p in pos), b"".join(struct.pack("<3f", *n) for n in nrm),
+                      b"".join(struct.pack("<3I", *t) for t in tri)])
+        lo = [min(p[i] for p in pos) for i in range(3)]; hi = [max(p[i] for p in pos) for i in range(3)]
+        acc.extend([{"bufferView": k, "componentType": 5126, "count": len(pos), "type": "VEC3", "min": lo, "max": hi},
+                    {"bufferView": k + 1, "componentType": 5126, "count": len(pos), "type": "VEC3"},
+                    {"bufferView": k + 2, "componentType": 5125, "count": len(tri) * 3, "type": "SCALAR"}])
+        meshes.append({"primitives": [{"attributes": {"POSITION": k, "NORMAL": k + 1}, "indices": k + 2, "material": len(meshes)}]})
+        return colour
+
+    colours = [add(faceted_box(0, 0, 0, 0.06, 0.01, 0.04), [0.2, 0.22, 0.25, 1]),
+               add(faceted_box(0, 0.01, 0, 0.06, 0.014, 0.04), [0.85, 0.85, 0.82, 1]),
+               add(cylinder(0.003, 0.03), [0.9, 0.55, 0.1, 1]),
+               add(faceted_box(0.025, 0.014, 0.015, 0.035, 0.018, 0.025), [0.3, 0.6, 0.9, 1])]
+    meshes[3]["name"] = "spacer"
+    blob, views = gltf_views(blobs)
+    doc = {
+        "asset": {"version": "2.0", "generator": "Glance make_samples"},
+        "scene": 0, "scenes": [{"nodes": [0, 1, 2, 3, 4]}],
+        "nodes": [{"name": "base", "mesh": 0}, {"name": "lid", "mesh": 1},
+                  {"name": "pin", "mesh": 2, "translation": [0.01, 0, 0.01]}, {"name": "pin", "mesh": 2, "translation": [0.05, 0, 0.03]},
+                  {"mesh": 3}],
+        "meshes": meshes,
+        "materials": [{"pbrMetallicRoughness": {"baseColorFactor": c}} for c in colours],
+        "buffers": [{"byteLength": len(blob)}], "bufferViews": views, "accessors": acc,
+    }
+    text = json.dumps(doc).encode()
+    text += b" " * (-len(text) % 4)
+    blob += b"\0" * (-len(blob) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(text) + 8 + len(blob)))
+        f.write(struct.pack("<I4s", len(text), b"JSON")); f.write(text)
+        f.write(struct.pack("<I4s", len(blob), b"BIN\0")); f.write(blob)
+
+
 write_3mf_assembly(os.path.join(out, "assembly.3mf"))
+write_glb_parts(os.path.join(out, "parts.glb"))
 write_3mf_inch(os.path.join(out, "block-inch.3mf"))
 write_ply_ascii(os.path.join(out, "box-ascii.ply"))
 write_ply_binary(os.path.join(out, "box-binary.ply"))
