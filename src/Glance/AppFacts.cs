@@ -306,7 +306,7 @@ internal static unsafe partial class App
     /// <summary>What the row under the cursor is about, shown on the model: the holes of that size, or the stock box.</summary>
     static void HoverMarks(float s, PartFacts? facts)
     {
-        if (facts == null || !FactsLive || _hotFact < 0 || _hotFact >= _factRows.Count) return;
+        if (facts == null || _mesh?.PartShift != null || !FactsLive || _hotFact < 0 || _hotFact >= _factRows.Count) return;
         FactRow r = _factRows[_hotFact];
         Vector4 accent = _theme.Accent;
         if (r.Kind == RowStock && facts.StockBox.Length == 8)

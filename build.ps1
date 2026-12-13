@@ -2,7 +2,9 @@
 # and the single-file installer .\dist\Glance Setup.exe
 #   -Local  also publishes that installer as a local pre-release, which an installed Glance on this PC offers through
 #           its own update button (labelled "Local pre-release") and Glance.exe --update --local (see README, Updates)
-param([switch]$Local)
+#   -StepFrom <folder>  takes the STEP reader from there (an installed Glance's step folder) instead of building it,
+#           which needs no OpenCascade SDK. Only right while src\StepNative is as it was in that version.
+param([switch]$Local, [string]$StepFrom)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $dist = Join-Path $root 'dist\Glance'
@@ -44,10 +46,15 @@ $p.version = $version
 [IO.File]::WriteAllText("$market\glance\.claude-plugin\plugin.json", ($p | ConvertTo-Json -Depth 8))
 
 # Native STEP/IGES reader. OpenCascade (LGPL) is a build dependency; see README for where it comes from.
+if ($StepFrom) {
+    if (-not (Test-Path "$StepFrom\glance-step.exe")) { throw "No glance-step.exe in $StepFrom" }
+    Copy-Item $StepFrom "$dist\step" -Recurse
+} else {
 $occt = Get-ChildItem "$root\build\deps\occt" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $occt) { throw "OpenCascade SDK not found under build\deps\occt (see README, Building)" }
 python "$root\tools\build_step.py" $occt.FullName "$root\build\deps\runtime" "$dist\step"
 if ($LASTEXITCODE -ne 0) { throw 'STEP reader build failed' }
+}
 Copy-Item "$root\licenses\*" $dist                      # third-party notices travel with the program
 python "$root\tools\check_deps.py" $dist
 if ($LASTEXITCODE -ne 0) { throw 'A shipped file depends on something that is not shipped (see above)' }

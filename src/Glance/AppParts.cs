@@ -41,7 +41,7 @@ internal static unsafe partial class App
         byte[] st = States(m);
         st[p] = (byte)((st[p] + 1) % 3);
         PartsChanged();
-        Toast($"{m.Parts[p].Name}  ·  {StateNames[st[p]]}", 1.4f);
+        Toast($"{m.Parts[p].Name}  ·  {StateNames[st[p]]}{(m.PartAway != null && m.PartAway[p] ? $", from step {m.Parts[p].Guide?.Step}" : "")}", 1.4f);
     }
 
     static void ShowAllParts()
@@ -139,6 +139,7 @@ internal static unsafe partial class App
     static void PartsLoaded(Mesh? old, Mesh m, bool reload)
     {
         _partsScroll = reload ? _partsScroll : 0;
+        GuideLoaded(reload);
         if (!reload || old?.Parts == null || m.Parts == null) return;
         var byName = new Dictionary<string, int>();
         for (int i = 0; i < m.Parts.Length; i++) byName.TryAdd(m.Parts[i].Name, i);
@@ -158,22 +159,24 @@ internal static unsafe partial class App
     static void SetPartRuns(bool whole)
     {
         Mesh? m = _mesh;
-        bool plain = whole || m?.Parts == null || (m.PartFocus < 0 && (m.PartState == null || Array.TrueForAll(m.PartState, s => s == 0)));
+        bool plain = whole || m?.Parts == null || (m.PartFocus < 0 && m.PartAway == null && m.PartShift == null && (m.PartState == null || Array.TrueForAll(m.PartState, s => s == 0)));
         if (plain) { R.Parts(null, null, null, null); return; }
-        int[] Runs(Func<int, bool> take, bool segments)
+        PartRun[] Runs(Func<int, bool> take, bool segments)
         {
-            var o = new List<int>();
+            var o = new List<PartRun>();
             if (segments && m!.PartEdges == null) return [];
             for (int p = 0; p < m!.Parts!.Length; p++)
             {
                 if (!take(p)) continue;
                 int from = segments ? m.PartEdges![p] : m.Parts[p].FirstTri, to = segments ? m.PartEdges![p + 1] : m.Parts[p].FirstTri + m.Parts[p].TriCount;
                 if (to <= from) continue;
-                if (o.Count > 0 && o[^1] == from) o[^1] = to; else { o.Add(from); o.Add(to); }
+                var run = new PartRun(from, to, m.ShiftOf(p), m.PartFocus < 0 && _step > 0 && _quiet?.Length == m.Parts.Length ? _quiet[p] : 0);
+                if (o.Count > 0 && o[^1].To == from && o[^1].Shift == run.Shift && o[^1].Quiet == run.Quiet) o[^1] = o[^1] with { To = to };      // neighbours join up
+                else o.Add(run);
             }
             return o.ToArray();
         }
-        bool Ghost(int p) => m!.PartFocus < 0 && m.PartState![p] == 1;
+        bool Ghost(int p) => m!.PartFocus < 0 && m.PartState != null && m.PartState[p] == 1 && (m.PartAway == null || !m.PartAway[p]);
         R.Parts(Runs(m!.PartSolid, false), Runs(Ghost, false), Runs(m.PartSolid, true), Runs(Ghost, true));
     }
 
@@ -218,6 +221,11 @@ internal static unsafe partial class App
         }
     }
 
+    /// <summary>Why a part is not there in the build step on screen: when it comes, or that it is put aside for now.</summary>
+    static string AwayTag(PartGuide? g) => g == null ? "put aside" : g.Step > _step ? $"step {g.Step}" : g.JoinStep > _step ? $"step {g.JoinStep}" : "put aside";
+
+    static float PartsWidth(float s, float m) => MathF.Min(280 * s, _w - 2 * m);
+
     /// <summary>The list of parts, top right. Rows that do not fit scroll with the wheel.</summary>
     static void PartsCard(float s, float m)
     {
@@ -225,10 +233,12 @@ internal static unsafe partial class App
         Part[] parts = mesh.Parts!;
         byte[]? st = mesh.PartState;
         var (x, y, w) = CardPlace(s, m);
-        w = MathF.Min(w, 280 * s); x = _w - m - w;
+        w = MathF.Min(w, PartsWidth(s, m)); x = _w - m - w;
         if (x < 8 * s) x = 8 * s;
         float pad = 14 * s, rowH = 28 * s, head = pad + U.Medium.Height + 12 * s, foot = 10 * s + U.Body.Height + pad * 0.9f;
-        float room = _h - m - 32 * s - 12 * s - y - head - foot;            // stops above the size read-out
+        float bottom = _h - m - 32 * s - 12 * s;                            // stops above the size read-out, and the build guide's card
+        if (_guideCard.W > 0 && _guideCard.X + _guideCard.W > x - 8 * s) bottom = MathF.Min(bottom, _guideCard.Y - 10 * s);
+        float room = bottom - y - head - foot;
         int fit = Math.Max(1, (int)(room / rowH));
         int rows = Math.Min(parts.Length, fit);
         _partsScroll = Math.Clamp(_partsScroll, 0, parts.Length - rows);
@@ -249,16 +259,21 @@ internal static unsafe partial class App
         {
             int p = _partsScroll + r;
             int state = st?[p] ?? 0;
+            bool away = mesh.PartAway != null && mesh.PartAway[p];              // not there yet in this build step
             bool hot = Over(rx, ty, inner, rowH);
             if (hot) U.Rect(rx, ty + 1 * s, inner, rowH - 2 * s, 7 * s, HotFill);
-            StateMark(rx + 14 * s, ty + rowH / 2, s, state);
+            StateMark(rx + 14 * s, ty + rowH / 2, s, away ? 2 : state);
 
             // On the right: Focus under the mouse, otherwise the state when it is not plainly shown.
             float fw = U.Measure(U.Body, "Focus") + 16 * s, fh = 20 * s, fx = rx + inner - 5 * s - fw, fy = ty + (rowH - fh) / 2;
-            string tag = hot ? "" : state == 0 ? "" : StateNames[state];
+            string tag = hot ? "" : away ? AwayTag(parts[p].Guide) : state == 0 ? "" : StateNames[state];
             float tagW = hot ? fw + 8 * s : tag.Length > 0 ? U.Measure(U.Body, tag) + 14 * s : 0;
-            Vector4 ink = state == 0 ? _theme.Text : state == 1 ? Fade(_theme.Text, 0.75f) : Fade(_theme.Dim, 0.7f);
-            U.Text(U.Body, Fit(U.Body, parts[p].Name, inner - 30 * s - tagW), rx + 28 * s, ty + (rowH - U.Body.Height) / 2, ink);
+            Vector4 ink = away ? Fade(_theme.Dim, 0.7f) : state == 0 ? _theme.Text : state == 1 ? Fade(_theme.Text, 0.75f) : Fade(_theme.Dim, 0.7f);
+            string name = Fit(U.Body, parts[p].Name, inner - 30 * s - tagW);
+            float nameW = U.Measure(U.Body, name), left = inner - 30 * s - tagW - nameW - 14 * s;
+            U.Text(U.Body, name, rx + 28 * s, ty + (rowH - U.Body.Height) / 2, ink);
+            if (parts[p].Guide is { Hardware.Length: > 0 } guide && left > 50 * s)
+                U.Text(U.Body, Fit(U.Body, guide.Hardware, left), rx + 28 * s + nameW + 10 * s, ty + (rowH - U.Body.Height) / 2, Fade(_theme.Dim, away ? 0.5f : 0.85f));
             if (tag.Length > 0) U.Text(U.Body, tag, rx + inner - 8 * s - U.Measure(U.Body, tag), ty + (rowH - U.Body.Height) / 2, Fade(_theme.Dim, 0.8f));
             if (hot)
             {
@@ -310,7 +325,8 @@ internal static unsafe partial class App
         var (x, y, w) = CardPlace(s, m);
         w = MathF.Min(w, 280 * s); x = MathF.Max(8 * s, _w - m - w);
         float pad = 14 * s, rowH = 30 * s, gap = 8 * s;
-        float h = pad + U.Medium.Height + 12 * s + rowH + gap + rowH + pad;
+        string hw = parts[p].Guide?.Hardware ?? "";
+        float h = pad + U.Medium.Height + 12 * s + rowH + gap + (hw.Length > 0 ? U.Body.Height + gap : 0) + rowH + pad;
         Card(x, y, w, h, s);
         _partsCard = (x, y, w, h);
 
@@ -337,6 +353,7 @@ internal static unsafe partial class App
         string name = Fit(U.Medium, parts[p].Name, inner - aw * 2 - 16 * s);
         U.Text(U.Medium, name, x + w / 2 - U.Measure(U.Medium, name) / 2, ty + (rowH - U.Medium.Height) / 2, _theme.Text);
         ty += rowH + gap;
+        if (hw.Length > 0) { U.TextCentered(U.Body, Fit(U.Body, hw, inner), x + w / 2, ty - 3 * s, _theme.Dim); ty += U.Body.Height + gap; }
 
         // The way back.
         bool bhot = Over(x + pad, ty, inner, rowH);

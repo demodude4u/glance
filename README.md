@@ -44,6 +44,8 @@ and it is on screen before you have let go of the mouse.
 | D | Compare with another file (also the **Compare** button, or drop a file with Ctrl held). While comparing, D switches the overlay on and off (see below) |
 | Space | While comparing: flip between the two revisions |
 | A | An assembly's parts list: show, see through or hide each part, or look at one on its own (see below) |
+| N, Shift+N | Build steps of an assembly that has them: next, back (see below) |
+| K | Take an assembly apart, and put it together again |
 | R | Turntable |
 | O, drag-and-drop | Open a file. Opened without one, Glance lists the models opened lately: click one to reopen it |
 | Ctrl+C | Copy a picture of the model |
@@ -150,6 +152,46 @@ Opening another file starts with every part shown; saving the same file again (o
 While comparing, the list is put away and both models are drawn whole in the overlay. Each part is analysed on its
 own, so two parts that touch keep their own edges. STEP and IGES assemblies are shown as one part for now: the
 STEP reader does not yet pass the part boundaries on.
+
+### Build guides
+
+A glTF can also say how its parts go together: which step each is fitted in, which way it comes apart, and which
+screw or nut it is. Glance then works as the instructions for building it.
+
+- **Take apart** (the slider at the bottom, or **K** for all the way and back) moves every part out along its own
+  way, with a thin line back to its place.
+- **Build steps** (or **N**) goes through the build from the first step. The parts of the step wait beside their
+  places in their own colors, what is already fitted turns grey, and later parts are not there yet. The card says
+  what to do, which parts it takes and how many of which hardware. **Next** and **Back** (**N** and **Shift+N**)
+  move between steps, and the slider on the card fits the step's parts and takes them off again. **Done**, the
+  card's close button or **Esc** shows the whole assembly.
+- The mouse over a part names it, with its hardware. The parts list shows the hardware too, and in a step says
+  which step brings each part that is not there yet.
+
+The size read-out, the weight and everything measured are always those of the assembled model: **Measure** and
+**Lay flat** put the parts back in their places first. Comparing shows both models whole.
+
+**Writing one.** It is an ordinary `.glb` or `.gltf` that any viewer opens, with a few named values in the
+`extras` of its nodes (Blender: an object's custom properties, with **Include > Custom Properties** on in the glTF
+export). All are optional. What a node leaves out comes from the node above it, so a group can carry the step for
+everything in it.
+
+| On a node | What it says |
+|---|---|
+| `step` | The build step the part is fitted in: 1, 2, 3… A part with none is there from the start |
+| `explode` | `[x, y, z]`: how far from its place the part goes when the assembly is taken apart, in millimeters |
+| `step_explode` | The same for its own build step, when it should wait somewhere else there. Without it, `explode` |
+| `hardware` | What to take from the box, as text: `"M3 x 10 mm screw"`. Parts with the same text are counted together |
+| `join_step` | For a part of a piece that is put together on its own first: the later step in which the whole piece is fitted. Until then the piece is built with nothing else in view |
+| `join_explode` | Where the piece waits in that step, the same on each of its parts |
+
+The scene's `extras` can have `steps`: a list with one line of instructions for each step (or one text with a line
+for each). It may be longer than the steps that have parts, for a last "Test it".
+
+Offsets are in the file's own axes, which in glTF means **Y is up**, whatever the program that wrote it uses. The
+exporter turns the model but not the custom properties, so from Blender (Z up) an offset `(x, y, z)` is written as
+`[x, z, -y]`. They do not turn with a node's own rotation, and they are millimeters although the model is in meters.
+`tools/make_samples.py` writes a small example, `guide.glb`.
 
 ### Recent files
 
@@ -467,6 +509,10 @@ The STEP reader links against the official OpenCascade 8.0.1 Windows release, wh
    <https://github.com/Open-Cascade-SAS/OCCT/releases/tag/V8.0.1>.
 2. Unpack the first so that `build\deps\occt\opencascade-8.0.1-vc14-64\inc` exists.
 3. From the second, copy `jemalloc.dll` and `tbb12.dll` (the release ones) into `build\deps\runtime`.
+
+When nothing under `src\StepNative` has changed, the STEP reader of an installed Glance of the same OpenCascade
+version can be used as it is, with no OpenCascade download:
+`build.ps1 -StepFrom "$env:LOCALAPPDATA\Programs\Glance\step"`. Build from the source for a release.
 
 ### What ships
 

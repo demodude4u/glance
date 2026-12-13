@@ -93,6 +93,18 @@ internal static unsafe class Win32
     [DllImport(U)] public static extern nint SetCursor(nint cursor);
     [DllImport(U)] public static extern nint LoadImageW(nint inst, nint name, uint type, int cx, int cy, uint flags);
     [DllImport(U)] public static extern nint SetCapture(nint hwnd);
+    [DllImport(U)] static extern int TrackMouseEvent(ref TRACKMOUSEEVENT e);
+    [StructLayout(LayoutKind.Sequential)] struct TRACKMOUSEEVENT { public int Size, Flags; public nint Hwnd; public int Hover; }
+
+    static readonly bool _underTest = Environment.GetEnvironmentVariable("GLANCE_TEST_DIR") != null;
+    public const int WM_MOUSELEAVE = 0x2A3;
+    /// <summary>Asks for one WM_MOUSELEAVE, when the mouse next leaves the window.</summary>
+    public static void TrackLeave(nint hwnd)
+    {
+        if (_underTest) return;             // the tests post the mouse's messages while the real mouse is elsewhere
+        var e = new TRACKMOUSEEVENT { Size = Marshal.SizeOf<TRACKMOUSEEVENT>(), Flags = 2, Hwnd = hwnd };
+        TrackMouseEvent(ref e);
+    }
     [DllImport(U)] public static extern int ReleaseCapture();
     [DllImport(U)] public static extern short GetKeyState(int vk);
     [DllImport(U)] public static extern int GetCursorPos(POINT* p);

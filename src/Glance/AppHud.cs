@@ -48,11 +48,13 @@ internal static partial class App
             if (_layFlat) { MeasureOverlay(s); LayFlatCard(s, m); }
             if (_measure) MeasureCard(s, m);
             HudExtras(s, m);                    // the compare card (AppCompare.cs)
+            GuideHud(s, m);                     // its build steps, or the slider that takes it apart (AppGuide.cs)
             PartsHud(s, m);                     // an assembly's parts list, or its focus card (AppParts.cs)
             if (_info) InfoCard(s, m);
             if (_fixUnits) FixUnitsCard(s);
             if (_weightPick) WeightCard(s);
             if (_picture) PictureCard(s, m);
+            PartTip(s);                         // the part under the mouse, by name (AppGuide.cs)
         }
         else if (_error != null) ErrorState(s);
         else if (!_loading) EmptyState(s);
@@ -201,6 +203,7 @@ internal static partial class App
         ("M", "Measure: click faces, edges, corners"), ("L", "Lay flat: click the face to rest on"), ("X", "Section cut (Ctrl+scroll to move)"),
         ("D", "Compare with another file"), ("Space", "Comparing: flip between the two"),
         ("A", "Parts of an assembly: hide, see through, focus"),
+        ("N / K", "Next build step (Shift: back) / take apart"),
     ];
     static readonly (string Key, string What)[] HelpRight =
     [

@@ -175,33 +175,34 @@ internal static unsafe partial class Loaders
         int nodeCount = nodes?.Count ?? 0;
 
         // Where to start: the chosen scene's nodes, or failing that every node that is nobody's child.
-        var todo = new Stack<(int Node, Matrix4x4 Parent)>();
-        Json? roots = (root["scenes"]?[root.Int("scene", 0)] ?? root["scenes"]?[0])?["nodes"];
+        var todo = new Stack<(int Node, Matrix4x4 Parent, PartGuide? Guide)>();
+        Json? scene = root["scenes"]?[root.Int("scene", 0)] ?? root["scenes"]?[0], roots = scene?["nodes"];
         if (roots?.Arr != null)
-            for (int i = roots.Count - 1; i >= 0; i--) todo.Push((roots.Arr[i].AsInt(-1), Matrix4x4.Identity));
+            for (int i = roots.Count - 1; i >= 0; i--) todo.Push((roots.Arr[i].AsInt(-1), Matrix4x4.Identity, null));
         else
         {
             bool[] child = new bool[nodeCount];
             for (int i = 0; i < nodeCount; i++)
                 for (int k = 0; k < (nodes![i]?["children"]?.Count ?? 0); k++)
                     if ((uint)nodes[i]!["children"]![k]!.AsInt(-1) < (uint)nodeCount) child[nodes[i]!["children"]![k]!.AsInt(-1)] = true;
-            for (int i = nodeCount - 1; i >= 0; i--) if (!child[i]) todo.Push((i, Matrix4x4.Identity));
+            for (int i = nodeCount - 1; i >= 0; i--) if (!child[i]) todo.Push((i, Matrix4x4.Identity, null));
         }
 
         bool[] seen = new bool[nodeCount];                  // a node belongs to one parent; this also stops loops
         while (todo.Count > 0)
         {
-            var (index, parent) = todo.Pop();
+            var (index, parent, above) = todo.Pop();
             if ((uint)index >= (uint)nodeCount || seen[index] || nodes![index] is not Json node) continue;
             seen[index] = true;
             Matrix4x4 world = GltfLocal(node) * parent;
+            PartGuide? guide = GltfGuide(node["extras"], above);
             if (node["mesh"] != null)
             {
                 Json? mesh = meshes?[node.Int("mesh", -1)];
-                g.Mesh.BeginPart(node["name"]?.Str ?? mesh?["name"]?.Str ?? "");      // each node with a mesh is one part of the assembly
+                g.Mesh.BeginPart(node["name"]?.Str ?? mesh?["name"]?.Str ?? "", guide);      // each node with a mesh is one part of the assembly
                 GltfMesh(g, mesh, world);
             }
-            for (int k = (node["children"]?.Count ?? 0) - 1; k >= 0; k--) todo.Push((node["children"]![k]!.AsInt(-1), world));
+            for (int k = (node["children"]?.Count ?? 0) - 1; k >= 0; k--) todo.Push((node["children"]![k]!.AsInt(-1), world, guide));
         }
         if (nodeCount == 0)                                   // meshes with no scene around them
             for (int i = 0; i < (meshes?.Count ?? 0); i++) { g.Mesh.BeginPart(meshes![i]?["name"]?.Str ?? ""); GltfMesh(g, meshes[i], Matrix4x4.Identity); }
@@ -209,11 +210,48 @@ internal static unsafe partial class Loaders
         // glTF is in meters with Y up; Glance works in millimeters.
         Mesh m = g.Mesh.Finish(1000f);
         m.FileUnit = "m"; m.YUp = true;
+        if (m.Parts != null) m.StepText = GltfSteps(scene?["extras"]?["steps"]);
         return m;
     }
 
     static InvalidDataException GltfPacked(string how) =>
         new($"This file is packed with {how} compression, which Glance doesn't read. Export it without compression.");
+
+    const int MaxSteps = 999;
+
+    /// <summary>
+    /// A node's build instructions, from its "extras" (README, "Build guides"). What a node leaves out comes from the
+    /// node above it, so a group can carry the step for everything in it. Anything that makes no sense is left out too.
+    /// </summary>
+    static PartGuide? GltfGuide(Json? extras, PartGuide? above)
+    {
+        if (extras?.Obj == null) return above;
+        int Step(string key, int fallback) => extras[key] is Json v && v.Num >= 1 && v.Num <= MaxSteps ? (int)v.Num : fallback;
+        Vector3? Offset(string key)
+        {
+            if (extras[key] is not { Count: 3 } a) return null;
+            var v = new Vector3((float)a[0]!.Num, (float)a[1]!.Num, (float)a[2]!.Num);
+            return v.Length() < 1e6f ? v : null;                        // false for anything that is not a number, too
+        }
+        var g = new PartGuide
+        {
+            Step = Step("step", above?.Step ?? 0), JoinStep = Step("join_step", above?.JoinStep ?? 0),
+            Explode = Offset("explode") ?? above?.Explode ?? default, StepExplode = Offset("step_explode") ?? above?.StepExplode,
+            JoinExplode = Offset("join_explode") ?? above?.JoinExplode ?? default,
+            Hardware = (extras["hardware"]?.Str ?? above?.Hardware ?? "").Trim(),
+        };
+        if (g.JoinStep <= g.Step) g.JoinStep = 0;                       // a piece is built before it is fitted
+        bool says = g.Step > 0 || g.Explode != default || g.Hardware.Length > 0;
+        return says ? g : null;
+    }
+
+    /// <summary>The instruction for each build step: a list of texts, or one text with a line for each step.</summary>
+    static string[]? GltfSteps(Json? steps)
+    {
+        string[]? lines = steps?.Arr != null ? steps.Arr.Select(s => s.Str ?? "").ToArray() : steps?.Str?.ReplaceLineEndings("\n").TrimEnd().Split('\n');
+        if (lines == null || lines.Length > MaxSteps || Array.TrueForAll(lines, string.IsNullOrWhiteSpace)) return null;
+        return Array.ConvertAll(lines, l => l.Trim());
+    }
 
     /// <summary>A node's own transform: a matrix, or translation, rotation and scale.</summary>
     static Matrix4x4 GltfLocal(Json node)

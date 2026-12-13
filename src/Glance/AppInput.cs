@@ -123,9 +123,14 @@ internal static unsafe partial class App
                 if (OverUpdate(mx, my) != _updHot) { _updHot = !_updHot; Invalidate(); }
                 if (FactsHover(mx, my)) Invalidate();
                 if (_drag == 3) { DragSlider(mx); return true; }
+                if (_drag == DragApartMode) { DragApart(mx); return true; }
                 if (_drag != 0 && _mesh != null) Drag(mx, my);
                 else if (_mesh != null && (_measure || _layFlat || _fixUnits || _picture || my < MathF.Max(64 * _scale, _optBottom + 16 * _scale) || _hotButton >= 0)) { _hoverDirty = _measure || _layFlat; Invalidate(); }
                 else if (HoverExtra(mx, my)) Invalidate();              // the compare card, the recent files list
+                return true;
+
+            case WM_MOUSELEAVE:                 // asked for where the part under the mouse is named (AppGuide.cs)
+                _mouseX = _mouseY = -1; Invalidate();
                 return true;
 
             case WM_LBUTTONDBLCLK:
@@ -242,12 +247,15 @@ internal static unsafe partial class App
                 else if (_measure) { _measure = false; ClearMeasure(); }
                 else if (Focused) EndFocus();                   // a part on its own: back to the assembly (AppParts.cs)
                 else if (Comparing) EndCompare();
+                else if (_step > 0) GoToStep(0);                // a build step: the whole assembly (AppGuide.cs)
+                else if (_apart > 0) SetApart(0, snap: false);
                 else if (_section != 0) _section = 0;
                 else PostMessageW(_hwnd, WM_CLOSE, 0, 0);
                 break;
             case 'M': _layFlat = false; ToggleMeasure(); break;
             case 'L': ToggleLayFlat(); break;
             case 'A': TogglePartsList(); break;
+            case 'N' or 'K': GuideKey(vk); break;
             case 'X':
                 if (_mesh == null) break;
                 if (KeyDown(VK_SHIFT) && _section != 0) { _sectionFlip = !_sectionFlip; Toast("Section flipped"); }

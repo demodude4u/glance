@@ -401,15 +401,10 @@ def cylinder(r, h, n=24):
     return pos, nrm, tri
 
 
-def write_glb_parts(path):
-    """An assembly of five named parts, meters, Y up: a 60 x 40 x 10 mm base, a 60 x 40 x 4 mm lid resting on it
-    (the two touch along the whole seam, and must not be welded together), two pins of 6 mm diameter and 30 mm
-    height that share one name, and a spacer named only by its mesh. 60 x 30 x 40 mm over all in the file's axes
-    (X, Y up, Z). Triangles: base 12, lid 12, each pin 96, spacer 12; 228 in all."""
+def save_glb(path, shapes, colours, names, scene, nodes):
+    """A .glb of the given shapes, one mesh and one colour each, placed by the given scene and nodes."""
     meshes, blobs, acc = [], [], []
-
-    def add(shape, colour):
-        pos, nrm, tri = shape
+    for (pos, nrm, tri), name in zip(shapes, names):
         k = len(blobs)
         blobs.extend([b"".join(struct.pack("<3f", *p) for p in pos), b"".join(struct.pack("<3f", *n) for n in nrm),
                       b"".join(struct.pack("<3I", *t) for t in tri)])
@@ -418,21 +413,12 @@ def write_glb_parts(path):
                     {"bufferView": k + 1, "componentType": 5126, "count": len(pos), "type": "VEC3"},
                     {"bufferView": k + 2, "componentType": 5125, "count": len(tri) * 3, "type": "SCALAR"}])
         meshes.append({"primitives": [{"attributes": {"POSITION": k, "NORMAL": k + 1}, "indices": k + 2, "material": len(meshes)}]})
-        return colour
-
-    colours = [add(faceted_box(0, 0, 0, 0.06, 0.01, 0.04), [0.2, 0.22, 0.25, 1]),
-               add(faceted_box(0, 0.01, 0, 0.06, 0.014, 0.04), [0.85, 0.85, 0.82, 1]),
-               add(cylinder(0.003, 0.03), [0.9, 0.55, 0.1, 1]),
-               add(faceted_box(0.025, 0.014, 0.015, 0.035, 0.018, 0.025), [0.3, 0.6, 0.9, 1])]
-    meshes[3]["name"] = "spacer"
+        if name:
+            meshes[-1]["name"] = name
     blob, views = gltf_views(blobs)
     doc = {
         "asset": {"version": "2.0", "generator": "Glance make_samples"},
-        "scene": 0, "scenes": [{"nodes": [0, 1, 2, 3, 4]}],
-        "nodes": [{"name": "base", "mesh": 0}, {"name": "lid", "mesh": 1},
-                  {"name": "pin", "mesh": 2, "translation": [0.01, 0, 0.01]}, {"name": "pin", "mesh": 2, "translation": [0.05, 0, 0.03]},
-                  {"mesh": 3}],
-        "meshes": meshes,
+        "scene": 0, "scenes": [scene], "nodes": nodes, "meshes": meshes,
         "materials": [{"pbrMetallicRoughness": {"baseColorFactor": c}} for c in colours],
         "buffers": [{"byteLength": len(blob)}], "bufferViews": views, "accessors": acc,
     }
@@ -445,8 +431,48 @@ def write_glb_parts(path):
         f.write(struct.pack("<I4s", len(blob), b"BIN\0")); f.write(blob)
 
 
+def write_glb_parts(path):
+    """An assembly of five named parts, meters, Y up: a 60 x 40 x 10 mm base, a 60 x 40 x 4 mm lid resting on it
+    (the two touch along the whole seam, and must not be welded together), two pins of 6 mm diameter and 30 mm
+    height that share one name, and a spacer named only by its mesh. 60 x 30 x 40 mm over all in the file's axes
+    (X, Y up, Z). Triangles: base 12, lid 12, each pin 96, spacer 12; 228 in all."""
+    save_glb(path,
+             [faceted_box(0, 0, 0, 0.06, 0.01, 0.04), faceted_box(0, 0.01, 0, 0.06, 0.014, 0.04), cylinder(0.003, 0.03),
+              faceted_box(0.025, 0.014, 0.015, 0.035, 0.018, 0.025)],
+             [[0.2, 0.22, 0.25, 1], [0.85, 0.85, 0.82, 1], [0.9, 0.55, 0.1, 1], [0.3, 0.6, 0.9, 1]], ["", "", "", "spacer"],
+             {"nodes": [0, 1, 2, 3, 4]},
+             [{"name": "base", "mesh": 0}, {"name": "lid", "mesh": 1},
+              {"name": "pin", "mesh": 2, "translation": [0.01, 0, 0.01]}, {"name": "pin", "mesh": 2, "translation": [0.05, 0, 0.03]},
+              {"mesh": 3}])
+
+
+def write_glb_guide(path):
+    """A small stand that says how it is built (README, "Build guides"), 60 x 54 x 40 mm, meters, Y up. Step 1 the
+    base, step 2 two posts (their step comes from the group above them), step 3 a top and its knob put together on
+    their own, step 4 that piece set on the posts, step 5 two screws, step 6 only words. Offsets in mm, file axes."""
+    save_glb(path,
+             [faceted_box(0, 0, 0, 0.06, 0.006, 0.04), cylinder(0.004, 0.034), faceted_box(0, 0.04, 0, 0.06, 0.044, 0.04),
+              cylinder(0.005, 0.01), cylinder(0.0015, 0.01)],
+             [[0.2, 0.22, 0.25, 1], [0.9, 0.55, 0.1, 1], [0.85, 0.85, 0.82, 1], [0.3, 0.6, 0.9, 1], [0.6, 0.62, 0.65, 1]], [""] * 5,
+             {"nodes": [0, 1, 4, 5, 6, 7], "extras": {"steps": [
+                 "Lay the base flat.", "Stand a post in each hole.", "Screw the knob into the top.",
+                 "Set the top on the posts.", "Fix it with a screw into each post.", "Check that it stands level."]}},
+             [{"name": "base", "mesh": 0, "extras": {"step": 1}},
+              {"name": "posts", "children": [2, 3], "extras": {"step": 2, "explode": [0, 30, 0]}},
+              {"name": "post 1", "mesh": 1, "translation": [0.01, 0.006, 0.02]},
+              {"name": "post 2", "mesh": 1, "translation": [0.05, 0.006, 0.02]},
+              {"name": "top", "mesh": 2, "extras": {"step": 3, "explode": [0, 60, 0], "step_explode": [0, 0, 0], "join_step": 4, "join_explode": [0, 25, 0]}},
+              {"name": "knob", "mesh": 3, "translation": [0.03, 0.044, 0.02],
+               "extras": {"step": 3, "explode": [0, 80, 0], "step_explode": [0, 12, 0], "join_step": 4, "join_explode": [0, 25, 0]}},
+              {"name": "screw 1", "mesh": 4, "translation": [0.01, 0.035, 0.02],
+               "extras": {"step": 5, "explode": [0, 100, 0], "step_explode": [0, 20, 0], "hardware": "M3 x 10 mm screw"}},
+              {"name": "screw 2", "mesh": 4, "translation": [0.05, 0.035, 0.02],
+               "extras": {"step": 5, "explode": [0, 100, 0], "step_explode": [0, 20, 0], "hardware": "M3 x 10 mm screw"}}])
+
+
 write_3mf_assembly(os.path.join(out, "assembly.3mf"))
 write_glb_parts(os.path.join(out, "parts.glb"))
+write_glb_guide(os.path.join(out, "guide.glb"))
 write_3mf_inch(os.path.join(out, "block-inch.3mf"))
 write_ply_ascii(os.path.join(out, "box-ascii.ply"))
 write_ply_binary(os.path.join(out, "box-binary.ply"))

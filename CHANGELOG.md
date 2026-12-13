@@ -32,6 +32,13 @@ The version number lives in `src\Directory.Build.props`. Each release is tagged 
   framed, with its own size; **Back to the assembly** or **Esc** returns to the whole model with the same parts
   showing and the same view. Opening another file starts with every part shown; a reload keeps them. STEP and IGES
   assemblies still show as one part.
+- **Build guides.** A glTF whose nodes say which step they are fitted in, which way they come apart and which
+  hardware they are (`extras`: `step`, `explode`, `hardware`; README, "Build guides") can be taken apart with a
+  slider (**K**) and followed step by step (**N**, or **Build steps**): each step shows its new parts waiting beside
+  their places, with the instruction, the parts and the hardware to take. Pieces that are put together on their own
+  first are shown on their own. The parts list and the mouse over a part name its hardware. Sizes and measurements
+  stay those of the assembled model.
+- `build.ps1 -StepFrom <folder>` uses the STEP reader of an installed Glance instead of building it.
 - Each part of a multi-part file is now analysed on its own, so parts that touch keep their own edges and faces
   when measuring.
 - **Updating from the command line.** `Glance.exe --update` checks the latest release, downloads and verifies it

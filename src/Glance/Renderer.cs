@@ -3,6 +3,12 @@ using static Glance.GL;
 
 namespace Glance;
 
+/// <summary>
+/// A run of triangles (or of edge segments) of an assembly: drawn <paramref name="Shift"/> away from its place, and
+/// with <paramref name="Quiet"/> of its colour turned to grey (0 = its own colour).
+/// </summary>
+internal readonly record struct PartRun(int From, int To, Vector3 Shift, float Quiet);
+
 internal sealed unsafe partial class Renderer
 {
     uint _bg, _mesh, _line, _grid;
@@ -40,19 +46,20 @@ internal sealed unsafe partial class Renderer
     const string MeshVs = """
         #version 330 core
         in vec3 aPos; in vec3 aNrm; in vec4 aCol;
-        uniform mat4 uMVP; uniform mat4 uMV; uniform vec4 uClip;
+        uniform mat4 uMVP; uniform mat4 uMV; uniform vec4 uClip; uniform vec3 uShift;
         out vec3 vView; out vec3 vNrm; out vec4 vCol;
         void main(){
-          gl_ClipDistance[0] = dot(vec4(aPos, 1.0), uClip);
-          vec4 v = uMV * vec4(aPos, 1.0);
+          vec4 p = vec4(aPos + uShift, 1.0);
+          gl_ClipDistance[0] = dot(p, uClip);
+          vec4 v = uMV * p;
           vView = v.xyz; vNrm = mat3(uMV) * aNrm; vCol = aCol;
-          gl_Position = uMVP * vec4(aPos, 1.0);
+          gl_Position = uMVP * p;
         }
         """;
     const string MeshFs = """
         #version 330 core
         uniform vec3 uBase; uniform float uFlat; uniform float uUseCol; uniform float uOrtho; uniform float uRim;
-        uniform vec4 uCut; uniform float uStyle; uniform vec4 uUp; uniform float uEps; uniform vec4 uMode;
+        uniform vec4 uCut; uniform float uStyle; uniform vec4 uUp; uniform float uEps; uniform vec4 uMode; uniform float uQuiet;
         in vec3 vView; in vec3 vNrm; in vec4 vCol; out vec4 o;
         void main(){
           if (uCut.a > 0.5 && !gl_FrontFacing) {
@@ -67,6 +74,7 @@ internal sealed unsafe partial class Renderer
           vec3 Out = uFlat > 0.5 ? (gl_FrontFacing ? N : -N) : N;
           if (dot(N, V) < 0.0) N = -N;
           vec3 base = mix(uBase, vCol.rgb, vCol.a * uUseCol);
+          base = mix(base, vec3(0.30 + 0.35 * dot(base, vec3(0.3, 0.59, 0.11))), uQuiet);
           vec3 L1 = normalize(vec3(0.45, 0.65, 0.62));
           vec3 L2 = normalize(vec3(-0.70, 0.15, 0.50));
           float key = max(dot(N, L1), 0.0);
@@ -101,8 +109,8 @@ internal sealed unsafe partial class Renderer
 
     const string LineVs = """
         #version 330 core
-        in vec3 aPos; uniform mat4 uMVP; uniform vec4 uClip;
-        void main(){ gl_ClipDistance[0] = dot(vec4(aPos, 1.0), uClip); gl_Position = uMVP * vec4(aPos, 1.0); }
+        in vec3 aPos; uniform mat4 uMVP; uniform vec4 uClip; uniform vec3 uShift;
+        void main(){ vec4 p = vec4(aPos + uShift, 1.0); gl_ClipDistance[0] = dot(p, uClip); gl_Position = uMVP * p; }
         """;
     const string LineFs = """
         #version 330 core
@@ -253,44 +261,56 @@ internal sealed unsafe partial class Renderer
 
     static void Mat(uint prog, string name, Matrix4x4 m) => UniformMatrix4fv(Loc(prog, name), 1, 0, (float*)&m);
 
-    // An assembly with some parts see-through or hidden: the runs of triangles, and of edge segments, to draw solid
-    // and to draw as glass, as (from, to) pairs. Null draws the whole mesh solid. Set by the viewer for every frame.
-    int[]? _solidTris, _ghostTris, _solidSegs, _ghostSegs;
+    // An assembly with some parts see-through, hidden or away from their place: the runs of triangles, and of edge
+    // segments, to draw solid and to draw as glass. Null draws the whole mesh solid. Set by the viewer for every frame.
+    PartRun[]? _solidTris, _ghostTris, _solidSegs, _ghostSegs;
 
-    public void Parts(int[]? solidTris, int[]? ghostTris, int[]? solidSegs, int[]? ghostSegs)
+    public void Parts(PartRun[]? solidTris, PartRun[]? ghostTris, PartRun[]? solidSegs, PartRun[]? ghostSegs)
     {
         _solidTris = solidTris; _ghostTris = ghostTris; _solidSegs = solidSegs; _ghostSegs = ghostSegs;
     }
 
-    void DrawGeometry()
+    /// <summary>Where the next run is drawn, in the program in use. Every draw by runs ends with a call with the default.</summary>
+    static void Place(uint prog, PartRun run = default)
     {
-        if (_solidTris != null) { DrawTris(_solidTris); return; }
+        Uniform3f(Loc(prog, "uShift"), run.Shift.X, run.Shift.Y, run.Shift.Z);
+        Uniform1f(Loc(prog, "uQuiet"), run.Quiet);
+    }
+
+    void DrawGeometry(uint prog)
+    {
+        if (_solidTris != null) { DrawTris(prog, _solidTris); return; }
         if (_meshIdx > 0) glDrawElements(TRIANGLES, _meshIdx, UNSIGNED_INT, null);
         else glDrawArrays(TRIANGLES, 0, _meshVerts - _meshVerts % 3);
     }
 
-    void DrawTris(int[] runs)
+    void DrawTris(uint prog, PartRun[] runs)
     {
         int tris = _meshIdx > 0 ? _meshIdx / 3 : _meshVerts / 3;
-        for (int i = 0; i + 1 < runs.Length; i += 2)
+        foreach (PartRun run in runs)
         {
-            int from = Math.Min(runs[i], tris), n = Math.Min(runs[i + 1], tris) - from;
+            int from = Math.Min(run.From, tris), n = Math.Min(run.To, tris) - from;
             if (n <= 0) continue;
+            Place(prog, run);
             if (_meshIdx > 0) glDrawElements(TRIANGLES, n * 3, UNSIGNED_INT, (void*)((nint)from * 12));
             else glDrawArrays(TRIANGLES, from * 3, n * 3);
         }
+        Place(prog);
     }
 
     /// <summary>The feature edges: all of them, or the given runs of segments.</summary>
-    void DrawEdges(int[]? runs)
+    void DrawEdges(uint prog, PartRun[]? runs)
     {
         if (runs == null) { glDrawArrays(LINES, 0, _edgeVerts); return; }
         int segs = _edgeVerts / 2;
-        for (int i = 0; i + 1 < runs.Length; i += 2)
+        foreach (PartRun run in runs)
         {
-            int from = Math.Min(runs[i], segs), n = Math.Min(runs[i + 1], segs) - from;
-            if (n > 0) glDrawArrays(LINES, from * 2, n * 2);
+            int from = Math.Min(run.From, segs), n = Math.Min(run.To, segs) - from;
+            if (n <= 0) continue;
+            Place(prog, run);
+            glDrawArrays(LINES, from * 2, n * 2);
         }
+        Place(prog);
     }
 
     /// <summary>
@@ -315,7 +335,7 @@ internal sealed unsafe partial class Renderer
         Uniform4f(Loc(_mesh, "uMode"), 0.14f, 0.36f, 0, 0);
         Clip(_mesh, clip);
         BindVertexArray(_meshVao);
-        DrawTris(_ghostTris);
+        DrawTris(_mesh, _ghostTris);
         if (edges && _edgeVerts > 0 && _ghostSegs != null)
         {
             glLineWidth(lineWidth);
@@ -323,7 +343,7 @@ internal sealed unsafe partial class Renderer
             Mat(_line, "uMVP", mvp); Clip(_line, clip);
             Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W * 0.35f);
             BindVertexArray(_edgeVao);
-            DrawEdges(_ghostSegs);
+            DrawEdges(_line, _ghostSegs);
         }
         BindVertexArray(0);
         glDisable(CLIP_DISTANCE0);
@@ -386,7 +406,7 @@ internal sealed unsafe partial class Renderer
         Clip(prog, clip);
         if (style >= 4) StudioUniforms(prog);
         BindVertexArray(_meshVao);
-        if (!noFill) DrawGeometry();
+        if (!noFill) DrawGeometry(prog);
         glDisable(POLYGON_OFFSET_FILL);
         if (xray || noFill) { glDepthMask(1); glDisable(DEPTH_TEST); }       // every edge shows, including the ones behind
 
@@ -405,20 +425,20 @@ internal sealed unsafe partial class Renderer
         {
             Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W * 0.55f);
             glPolygonMode(FRONT_AND_BACK, LINE);
-            DrawGeometry();
+            DrawGeometry(_line);
             glPolygonMode(FRONT_AND_BACK, FILL);
         }
         if (edges && _edgeVerts > 0)
         {
             Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W);
             BindVertexArray(_edgeVao);
-            DrawEdges(_solidSegs);
+            DrawEdges(_line, _solidSegs);
             if (hidden > 0 && !xray && !noFill)
             {
                 // The same edges again, but only where something is in front of them.
                 Uniform4f(Loc(_line, "uColor"), edgeColor.X, edgeColor.Y, edgeColor.Z, edgeColor.W * hidden);
                 glDepthFunc(GREATER);
-                DrawEdges(_solidSegs);
+                DrawEdges(_line, _solidSegs);
                 glDepthFunc(LEQUAL);
             }
         }

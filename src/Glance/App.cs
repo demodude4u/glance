@@ -29,6 +29,7 @@ internal static unsafe partial class App
     static long _loadStart;
     static string? _error;
     static double _loadMs;
+    static Vector3 _homeMin, _homeMax;              // the model's own box in the world, with every part in its place
     static Vector3 _wMin, _wMax, _center;
     static float _radius = 1;
 
@@ -343,6 +344,7 @@ internal static unsafe partial class App
         {
             _goal = keep ? FitCam(_goal.Yaw, _goal.Pitch) : FitCam(IsoYaw, IsoPitch);
             _cur = _goal;
+            GuideFree(out _, out _lens);
             if (_snapshot == null && !keep) { _cur.Dist *= 1.22f; _cur.Yaw -= 0.42f; _cur.Pitch -= 0.10f; }   // a short settle-in
         }
         _loadMs = Seconds(_loadStart) * 1000;
@@ -403,6 +405,8 @@ internal static unsafe partial class App
             }
             _wMin = lo; _wMax = hi;
         }
+        _homeMin = _wMin; _homeMax = _wMax;
+        if (GuideBox(_orient, out Vector3 gLo, out Vector3 gHi)) { _wMin = gLo; _wMax = gHi; }       // taken apart, or a build step (AppGuide.cs)
         _center = (_wMin + _wMax) * 0.5f;
         _radius = MathF.Max((_wMax - _wMin).Length() * 0.5f, 1e-6f);
         CompareBounds();                    // AppCompare.cs: while comparing, the bounds of both models together
@@ -462,14 +466,15 @@ internal static unsafe partial class App
         Basis(c, out var dir, out var right, out var up);
         float aspect = _w / (float)_h, t = MathF.Tan(Fov / 2), dist = 0;
         Vector3 h = (hi - lo) * 0.5f;
+        GuideFree(out Vector2 free, out _);                 // the share of the view a build guide's cards leave (AppGuide.cs); all of it otherwise
         for (int i = 0; i < 8; i++)
         {
             var rel = new Vector3((i & 1) == 0 ? -h.X : h.X, (i & 2) == 0 ? -h.Y : h.Y, (i & 4) == 0 ? -h.Z : h.Z);
             float z = Vector3.Dot(rel, dir);
-            dist = MathF.Max(dist, z + MathF.Abs(Vector3.Dot(rel, right)) / (t * aspect));
-            dist = MathF.Max(dist, z + MathF.Abs(Vector3.Dot(rel, up)) / t);
+            dist = MathF.Max(dist, z + MathF.Abs(Vector3.Dot(rel, right)) / (t * aspect * free.X));
+            dist = MathF.Max(dist, z + MathF.Abs(Vector3.Dot(rel, up)) / (t * free.Y));
         }
-        c.Dist = MathF.Max(dist * 1.22f, MathF.Max(h.Length(), _radius * 0.001f) * 0.01f);
+        c.Dist = MathF.Max(dist * (free == Vector2.One ? 1.22f : 1.12f), MathF.Max(h.Length(), _radius * 0.001f) * 0.01f);
         return c;
     }
 
@@ -495,7 +500,7 @@ internal static unsafe partial class App
         Basis(_goal, out _, out var r, out var u);
         float t = MathF.Tan(Fov / 2), aspect = _w / (float)_h;
         float nx = 2f * mx / _w - 1, ny = 1 - 2f * my / _h;
-        Vector3 p = _goal.Target + r * (nx * t * aspect * _goal.Dist) + u * (ny * t * _goal.Dist);
+        Vector3 p = Aim(_goal, r, u) + r * (nx * t * aspect * _goal.Dist) + u * (ny * t * _goal.Dist);
         float nd = Math.Clamp(_goal.Dist * MathF.Pow(0.86f, notches), _radius * 0.004f, _radius * 40);
         float f = nd / _goal.Dist;
         _goal.Dist = nd; _goal.Target = p + (_goal.Target - p) * f;
@@ -505,7 +510,7 @@ internal static unsafe partial class App
     static void Matrices(out Matrix4x4 model, out Matrix4x4 view, out Matrix4x4 proj, out Vector3 eye)
     {
         Basis(_cur, out var d, out var r, out var u);
-        eye = _cur.Target + d * (_ortho ? _cur.Dist + _radius * 4 : _cur.Dist);
+        eye = Aim(_cur, r, u) + d * (_ortho ? _cur.Dist + _radius * 4 : _cur.Dist);
         view = new Matrix4x4(
             r.X, u.X, d.X, 0,
             r.Y, u.Y, d.Y, 0,
@@ -534,10 +539,10 @@ internal static unsafe partial class App
         float nx = 2f * mx / _w - 1, ny = 1 - 2f * my / _h;
         if (_ortho)
         {
-            o = _cur.Target + d * (_cur.Dist + _radius * 4) + r * (nx * t * aspect * _cur.Dist) + u * (ny * t * _cur.Dist);
+            o = Aim(_cur, r, u) + d * (_cur.Dist + _radius * 4) + r * (nx * t * aspect * _cur.Dist) + u * (ny * t * _cur.Dist);
             dir = -d;
         }
-        else { o = _cur.Target + d * _cur.Dist; dir = Vector3.Normalize(-d + r * (nx * t * aspect) + u * (ny * t)); }
+        else { o = Aim(_cur, r, u) + d * _cur.Dist; dir = Vector3.Normalize(-d + r * (nx * t * aspect) + u * (ny * t)); }
         Matrix4x4 inv = Matrix4x4.Transpose(_orient);        // a rotation's inverse is its transpose
         o = Vector3.Transform(o, inv); dir = Vector3.TransformNormal(dir, inv);
     }
@@ -654,6 +659,7 @@ internal static unsafe partial class App
         }
 
         if (_loading) moving = true;
+        if (GuideTick(dt)) moving = true;
         if (UpdateTick(dt)) moving = true;
         if (_toast.Length > 0) { if (Seconds(_toastAt) > _toastFor) _toast = ""; else moving = true; }
         if (_frameFlash != 0) { if (Seconds(_frameFlash) > FrameFlashSeconds) _frameFlash = 0; else moving = true; }
@@ -823,7 +829,8 @@ internal static unsafe partial class App
     {
         string? dir = Environment.GetEnvironmentVariable("GLANCE_TEST_DIR");
         if (dir == null) { _pendingShot = -1; return; }
-        bool camStill = _orientT >= 1 && _cur.Yaw == _goal.Yaw && _cur.Pitch == _goal.Pitch && _cur.Dist == _goal.Dist && _cur.Target == _goal.Target;
+        GuideFree(out _, out Vector2 lens);
+        bool camStill = _orientT >= 1 && _lens == lens && (_shiftGoal == null || _mesh?.PartShift == null || _shiftGoal.AsSpan().SequenceEqual(_mesh.PartShift)) && _cur.Yaw == _goal.Yaw && _cur.Pitch == _goal.Pitch && _cur.Dist == _goal.Dist && _cur.Target == _goal.Target;
         bool settled = !_loading && (_spin || (camStill && MathF.Abs(_velYaw) + MathF.Abs(_velPitch) == 0)) && (_mesh == null || _mesh.Analyzed) && _posted.IsEmpty && !FactsWaiting;
         if (!settled || !ExtrasSettled) { Invalidate(); return; }
         int n = _pendingShot; _pendingShot = -1;
@@ -833,6 +840,7 @@ internal static unsafe partial class App
         Mesh? m = _mesh;
         File.WriteAllText(Path.Combine(dir, $"shot{n}.txt"), string.Join('\n',
             TestState(),                    // compare and recent files (AppCompare.cs)
+            GuideState(),                   // its build steps (AppGuide.cs)
             PartsState(),                   // an assembly's parts (AppParts.cs)
             $"file={(_path != null ? Path.GetFileName(_path) : "")}", $"error={_error}", $"tris={m?.TriCount ?? 0}",
             $"yaw={_cur.Yaw:0.0000}", $"pitch={_cur.Pitch:0.0000}", $"dist={_cur.Dist:0.0000}",

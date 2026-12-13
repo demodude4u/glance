@@ -74,7 +74,7 @@ internal sealed unsafe partial class Renderer
 
     void DrawSlot(int which)
     {
-        if (which == 0) { BindVertexArray(_meshVao); DrawGeometry(); return; }
+        if (which == 0) { BindVertexArray(_meshVao); DrawGeometry(0); return; }        // whole models here: no runs, so no program to place them in
         BindVertexArray(_spare.Vao);
         if (_spare.Idx > 0) glDrawElements(TRIANGLES, _spare.Idx, UNSIGNED_INT, null);
         else glDrawArrays(TRIANGLES, 0, _spare.Verts - _spare.Verts % 3);

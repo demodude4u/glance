@@ -1717,6 +1717,92 @@ def recent_tests(exe, S, env, out):
     check("and that file is now the newest", listed()[0] == "knot.stl", listed()[0])
 
 
+def guide_tests(exe, S, env, out):
+    """Build guides: taking an assembly apart, its build steps, and the hardware each takes."""
+    print("== Part 11: build guides ==")
+    e_, _ = themed_env(env, out, "guide", "theme=dark\nseenHint=1\n")
+
+    def shifts(state):
+        return [tuple(float(v) for v in p.split(",")) for p in state["partShift"].split(";")] if state["partShift"] else []
+
+    def box(state, key):
+        return [float(v) for v in state[key].split(",")]
+
+    s = Session(exe, S("guide.glb"), e_, out)
+    try:
+        a = s.shot("guide-open")
+        check("a glTF that says how it is built opens whole, with its steps counted", a["guide"] == "True" and a["steps"] == "6" and a["step"] == "0"
+              and a["partShift"] == "" and a["partNames"] == "base|post 1|post 2|top|knob|screw 1|screw 2", "%s steps, %s" % (a["steps"], a["partNames"]))
+        check("the slider and the Build steps button are there", box(a, "apartTrack")[2] > 50 and "70" in spots_of(a), a["apartTrack"])
+        x, y, w, h = box(a, "apartTrack")
+        s.drag(x + 1, y + h / 2, x + w / 2, y + h / 2)
+        b = s.shot("guide-half-apart")
+        half = shifts(b)
+        check("the slider takes it half apart, each part along its own way", abs(f(b, "apart") - 0.5) < 0.02 and len(half) == 7 and half[0] == (0, 0, 0)
+              and abs(half[1][1] - 15) < 0.7 and abs(half[5][1] - 50) < 2, b["partShift"])
+        check("the size read-out stays the assembled size, and the view steps back", b["sizeText"] == a["sizeText"] and f(b, "dist") > f(a, "dist") * 1.2, "%s, %s > %s" % (b["sizeText"], b["dist"], a["dist"]))
+        s.key("M")
+        c = s.shot("guide-measure")
+        check("measuring puts the parts back in their places first", c["partShift"] == "" and c["apart"] == "0.00", c["partShift"])
+        s.key("M")
+        s.key("K")
+        c = s.shot("guide-k")
+        check("K takes it all the way apart", shifts(c)[1:] == [(0, 30, 0), (0, 30, 0), (0, 60, 0), (0, 80, 0), (0, 100, 0), (0, 100, 0)], c["partShift"])
+        s.key(0x1B)
+        c = s.shot("guide-esc")
+        check("Esc puts it together again", c["partShift"] == "" and abs(f(c, "dist") - f(a, "dist")) < 0.01, c["dist"])
+
+        press_at(s, spots_of(c)["70"])
+        c = s.shot("guide-step1")
+        check("Build steps starts with the first part alone and its instruction", c["step"] == "1" and c["partAway"] == "0111111" and c["partFresh"] == "1000000"
+              and c["stepText"] == "Lay the base flat." and c["stepParts"] == "base", "%s, %s" % (c["partAway"], c["stepParts"]))
+        check("a step with nothing to move has no slider", c["apartTrack"] == "0,0,0,0", c["apartTrack"])
+        press_at(s, spots_of(c)["70"])
+        c = s.shot("guide-step2")
+        check("Next adds the parts of step 2, waiting, with the step their group gives them", c["partAway"] == "0001111" and c["partFresh"] == "0110000"
+              and shifts(c)[0:3] == [(0, 0, 0), (0, 30, 0), (0, 30, 0)] and c["stepParts"] == "2 × post", "%s, %s" % (c["partShift"], c["stepParts"]))
+        x, y, w, h = box(c, "apartTrack")
+        s.drag(x + w - 1, y + h / 2, x, y + h / 2)
+        d = s.shot("guide-step2-fitted")
+        check("its slider fits them, with the view held still", d["partShift"] == "" and d["apart"] == "0.00" and d["dist"] == c["dist"] and d["target"] == c["target"], d["partShift"])
+        s.key("N")
+        c = s.shot("guide-step3")
+        check("a piece built on its own has the bench to itself", c["step"] == "3" and c["partAway"] == "1110011" and shifts(c)[3:5] == [(0, 0, 0), (0, 12, 0)], "%s %s" % (c["partAway"], c["partShift"]))
+        s.key("N")
+        c = s.shot("guide-step4")
+        check("and is then fitted as one", c["partAway"] == "0000011" and c["partFresh"] == "0001100" and shifts(c)[3:5] == [(0, 25, 0), (0, 25, 0)]
+              and c["stepParts"] == "the piece from step 3", "%s, %s" % (c["partShift"], c["stepParts"]))
+        s.key("N")
+        c = s.shot("guide-step5")
+        check("a step names and counts its hardware", c["stepHardware"] == "2 × M3 x 10 mm screw" and c["stepParts"] == "" and shifts(c)[5:] == [(0, 20, 0), (0, 20, 0)], c["stepHardware"])
+        s.post(WM_MOUSEMOVE, 0, s.xy(*(float(v) for v in c["probe"].split(","))))
+        d = s.shot("guide-tip")
+        check("the part under the mouse is named where it is drawn, not where it belongs", d["tip"] == "screw 1", d["tip"])
+        cx, cy, cw, ch = box(c, "guideCard"); px, py, pw, ph = box(c, "partsCard")
+        check("the step card and the parts list do not overlap", cy >= py + ph or cx + cw <= px, "%s, %s" % (c["guideCard"], c["partsCard"]))
+        s.key(0x74)
+        d = s.shot("guide-reloaded")
+        check("a reload stays at the step", d["step"] == "5" and d["partShift"] == c["partShift"], d["step"])
+        press_at(s, spots_of(d)["71"])
+        check("Back goes back", s.shot("guide-back")["step"] == "4")
+        s.key("N"); s.key("N")
+        c = s.shot("guide-step6")
+        check("a last step can be only words", c["step"] == "6" and c["stepText"] == "Check that it stands level." and c["stepParts"] == "" and "1" not in c["partAway"], c["stepText"])
+        press_at(s, spots_of(c)["70"])
+        c = s.shot("guide-done")
+        check("Done shows the whole assembly as it was", c["step"] == "0" and c["partShift"] == "" and c["partAway"] == "" and abs(f(c, "dist") - f(a, "dist")) < 0.01, c["step"])
+    finally:
+        s.close()
+
+    s = Session(exe, S("parts.glb"), e_, out)
+    try:
+        s.key("N"); s.key("K")
+        a = s.shot("guide-none")
+        check("an assembly without a guide has no slider, and N and K change nothing", a["guide"] == "False" and a["guideCard"] == "0,0,0,0" and a["partShift"] == "" and a["step"] == "0", a["guideCard"])
+    finally:
+        s.close()
+
+
 def assembly_tests(exe, S, env, out):
     """Assemblies: the parts list, each part stepping through shown, see-through and hidden, focus and back."""
     print("== Part 10: assemblies ==")
@@ -1907,6 +1993,7 @@ def main():
     update_indicator_tests(exe, S, env, out)
     details_and_reload_tests(exe, S, env, out)
     assembly_tests(exe, S, env, out)
+    guide_tests(exe, S, env, out)
 
     failed = [r for r in results if not r[1]]
     print("\n%d checks, %d failed" % (len(results), len(failed)))

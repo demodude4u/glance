@@ -57,8 +57,8 @@ internal static unsafe partial class App
     static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The size of the model on screen as it stands, without the other one.</summary>
-    static Vector3 OwnMin => _cmp && _cmpMesh != null ? _cmpOwnMin : _wMin;
-    static Vector3 OwnMax => _cmp && _cmpMesh != null ? _cmpOwnMax : _wMax;
+    static Vector3 OwnMin => _cmp && _cmpMesh != null ? _cmpOwnMin : _homeMin;
+    static Vector3 OwnMax => _cmp && _cmpMesh != null ? _cmpOwnMax : _homeMax;
 
     // ───────────────────────── Bringing in the second file ─────────────────────────
 
@@ -474,6 +474,7 @@ internal static unsafe partial class App
     {
         if (_mesh == null) return RecentHover(mx, my);
         if (PartsHover(mx, my)) return true;                // an assembly's parts list (AppParts.cs)
+        if (HasGuide && !Comparing) { Win32.TrackLeave(_hwnd); return true; }            // the name of the part under the mouse (AppGuide.cs)
         return _cmp && mx >= _cmpCard.X - 4 && mx <= _cmpCard.X + _cmpCard.W + 4 && my >= _cmpCard.Y - 4 && my <= _cmpCard.Y + _cmpCard.H + 4;
     }
 

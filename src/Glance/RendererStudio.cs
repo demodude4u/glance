@@ -68,7 +68,7 @@ internal sealed unsafe partial class Renderer
         #version 330 core
         uniform vec3 uBase; uniform float uFlat; uniform float uUseCol; uniform float uOrtho; uniform float uStyle;
         uniform vec4 uCut; uniform sampler2D uDepth; uniform vec4 uProj; uniform vec2 uScreen; uniform float uAoR; uniform float uDark;
-        uniform vec3 uLight; uniform vec4 uLightMix; uniform float uSurface;
+        uniform vec3 uLight; uniform vec4 uLightMix; uniform float uSurface; uniform float uQuiet;
         uniform sampler2D uAo;
         in vec3 vView; in vec3 vNrm; in vec4 vCol; out vec4 o;
 
@@ -111,6 +111,7 @@ internal sealed unsafe partial class Renderer
           if (dot(N, V) < 0.0) N = -N;
           float open = openness(vView, N);
           vec3 base = mix(uBase, vCol.rgb, vCol.a * uUseCol);
+          base = mix(base, vec3(0.30 + 0.35 * dot(base, vec3(0.3, 0.59, 0.11))), uQuiet);
           if (uStyle < 4.5) {
             // Studio: matte clay under a soft sky with one broad light, no highlights.
             // uLight is where the light is; uLightMix is how much comes from all round, from the sky and from the
@@ -262,7 +263,7 @@ internal sealed unsafe partial class Renderer
         ActiveTexture(TEXTURE0);
         if (clip.HasValue) glEnable(CLIP_DISTANCE0);
         BindVertexArray(_meshVao);
-        DrawGeometry();
+        DrawGeometry(_ao);
         glDisable(CLIP_DISTANCE0);
     }
 
@@ -290,7 +291,7 @@ internal sealed unsafe partial class Renderer
         Mat(_line, "uMVP", mvp); Clip(_line, clip);
         if (clip.HasValue) glEnable(CLIP_DISTANCE0);
         BindVertexArray(_meshVao);
-        DrawGeometry();
+        DrawGeometry(_line);
         glDisable(CLIP_DISTANCE0);
     }
 
@@ -317,7 +318,7 @@ internal sealed unsafe partial class Renderer
         Uniform4f(Loc(_line, "uColor"), 1, 1, 1, 1);
         if (clip.HasValue) glEnable(CLIP_DISTANCE0);
         BindVertexArray(_meshVao);
-        DrawGeometry();
+        DrawGeometry(_line);
         glDisable(CLIP_DISTANCE0);
         glBindTexture(TEXTURE_2D, _shadowTex);
         GenerateMipmap(TEXTURE_2D);

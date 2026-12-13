@@ -45,13 +45,19 @@ internal sealed class Mesh
     public Part[]? Parts;
     public byte[]? PartState;           // per part: 0 shown, 1 see-through, 2 hidden
     public int PartFocus = -1;          // the part shown alone, or -1 for the whole assembly
+    public string[]? StepText;          // what to do in each build step, when the file says (step 1 first)
+    public bool[]? PartAway;            // per part: not fitted yet in the build step on screen (AppGuide.cs), so not there at all
+    public Vector3[]? PartShift;        // per part: how far from its place it is drawn now, in file axes and mm; null when nothing is moved
     public int[]? PartEdges;            // per part: its first feature segment (Analysis sorts the segments by part); one more at the end
 
     public int VertexCount => Pos.Length / 3;
     public int TriCount => Idx != null ? Idx.Length / 3 : Pos.Length / 9;
 
     /// <summary>Is this part drawn solid now, so that clicks and the measuring tools can land on it?</summary>
-    public bool PartSolid(int p) => PartFocus >= 0 ? p == PartFocus : PartState == null || PartState[p] == 0;
+    public bool PartSolid(int p) => PartFocus >= 0 ? p == PartFocus : (PartAway == null || !PartAway[p]) && (PartState == null || PartState[p] == 0);
+
+    /// <summary>How far from its place a part is drawn now. A part in focus is shown on its own, where it belongs.</summary>
+    public Vector3 ShiftOf(int p) => PartShift == null || PartFocus >= 0 ? Vector3.Zero : PartShift[p];
 
     /// <summary>
     /// The runs of triangles (or, with <paramref name="segments"/>, of feature segments) that can be clicked: those of
@@ -87,8 +93,21 @@ internal sealed class Mesh
         return lo;
     }
 
-    /// <summary>A part's box in the file's own axes, measured from its triangles.</summary>
+    Vector3[]? _partBoxes;              // each part's two corners, measured once
+
+    /// <summary>A part's box in the file's own axes, measured from its triangles, where the part belongs.</summary>
     public void PartBounds(int p, out Vector3 min, out Vector3 max)
+    {
+        if (_partBoxes == null)
+        {
+            var boxes = new Vector3[Parts!.Length * 2];
+            for (int i = 0; i < Parts.Length; i++) MeasurePart(i, out boxes[i * 2], out boxes[i * 2 + 1]);
+            _partBoxes = boxes;
+        }
+        min = _partBoxes[p * 2]; max = _partBoxes[p * 2 + 1];
+    }
+
+    void MeasurePart(int p, out Vector3 min, out Vector3 max)
     {
         min = new Vector3(float.MaxValue); max = new Vector3(float.MinValue);
         Part part = Parts![p];
@@ -120,6 +139,23 @@ internal sealed class Part
 {
     public string Name = "";
     public int FirstTri, TriCount, FirstVert, VertCount;
+    public PartGuide? Guide;
+}
+
+/// <summary>
+/// What a file says about putting a part together with the others (glTF "extras"; see README, "Build guides").
+/// Distances are in millimeters along the file's own axes.
+/// </summary>
+internal sealed class PartGuide
+{
+    public int Step;                    // the build step it is fitted in, or 0
+    public Vector3 Explode;             // where it goes when the whole assembly is taken apart
+    public Vector3? StepExplode;        // where it waits in its own step, when that is not the same
+    public string Hardware = "";        // what to take from the box: "M3 x 10 mm screw"
+    public int JoinStep;                // a part of a piece that is built on its own first: the step that piece is fitted in
+    public Vector3 JoinExplode;         // where the piece waits in that step
+
+    public Vector3 Waiting => StepExplode ?? Explode;
 }
 
 /// <summary>Growable buffers without List&lt;T&gt; overhead.</summary>
@@ -154,15 +190,15 @@ internal sealed class MeshBuilder
     Buf<float> _pos = new(1024), _nrm = new(16);
     Buf<uint> _col = new(16), _idx = new(1024);
     bool _noNormals, _colors;
-    readonly List<(string Name, int Tri, int Vert)> _parts = new();
+    readonly List<(string Name, int Tri, int Vert, PartGuide? Guide)> _parts = new();
 
     public int TriCount => _idx.N / 3;
 
     /// <summary>What is added from here on is one named part of an assembly, until the next part begins.</summary>
-    public void BeginPart(string name)
+    public void BeginPart(string name, PartGuide? guide = null)
     {
-        if (_parts.Count == 0 && _idx.N > 0) _parts.Add(("", 0, 0));          // something came before the first named part
-        _parts.Add((name, TriCount, _pos.N / 3));
+        if (_parts.Count == 0 && _idx.N > 0) _parts.Add(("", 0, 0, null));          // something came before the first named part
+        _parts.Add((name, TriCount, _pos.N / 3, guide));
     }
 
     /// <summary>The parts that hold triangles, named; null when there are fewer than two.</summary>
@@ -176,7 +212,7 @@ internal sealed class MeshBuilder
             if (t1 <= t0) continue;
             list.Add(new Part
             {
-                Name = _parts[i].Name.Trim(), FirstTri = t0, TriCount = t1 - t0,
+                Name = _parts[i].Name.Trim(), FirstTri = t0, TriCount = t1 - t0, Guide = _parts[i].Guide,
                 FirstVert = perTriangle ? t0 * 3 : v0, VertCount = perTriangle ? (t1 - t0) * 3 : v1 - v0,
             });
         }

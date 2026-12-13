@@ -277,36 +277,44 @@ internal static class Analysis
     /// <summary>
     /// Nearest hit of a ray against the mesh (model space). <paramref name="clip"/> is the section plane
     /// (xyz·p + w ≥ 0 is visible); hits on the cut-away side are ignored. In an assembly only the parts drawn solid
-    /// can be hit: the ray passes through hidden and see-through ones.
+    /// can be hit, where they are drawn: the ray passes through hidden and see-through ones.
     /// </summary>
     public static bool Raycast(Mesh m, Vector3 o, Vector3 d, Vector4? clip, out Vector3 hit, out int tri, out float distance)
     {
-        var chunks = new List<(int From, int To)>();
+        var chunks = new List<(int From, int To, Vector3 Shift)>();
         int T = 0;
-        foreach (var (from, to) in m.SolidRuns())
+        void Chunks(int from, int to, Vector3 shift)
         {
             T += to - from;
-            for (int c = from; c < to; c += 65536) chunks.Add((c, Math.Min(to, c + 65536)));
+            for (int c = from; c < to; c += 65536) chunks.Add((c, Math.Min(to, c + 65536), shift));
         }
+        if (m.PartShift == null || m.Parts == null) foreach (var (from, to) in m.SolidRuns()) Chunks(from, to, default);
+        else                                    // taken apart: each part where it is now
+            for (int p = 0; p < m.Parts.Length; p++)
+                if (m.PartSolid(p)) Chunks(m.Parts[p].FirstTri, m.Parts[p].FirstTri + m.Parts[p].TriCount, m.ShiftOf(p));
         float best = float.MaxValue; int bestTri = -1;
         if (T > 200_000)
         {
             object gate = new();
             Parallel.For(0, chunks.Count, i =>
             {
-                Scan(m, o, d, clip, chunks[i].From, chunks[i].To, out float b, out int bt);
+                Scan(m, o - chunks[i].Shift, d, Moved(clip, chunks[i].Shift), chunks[i].From, chunks[i].To, out float b, out int bt);
                 if (bt >= 0) lock (gate) { if (b < best) { best = b; bestTri = bt; } }
             });
         }
         else
-            foreach (var (from, to) in chunks)
+            foreach (var (from, to, shift) in chunks)
             {
-                Scan(m, o, d, clip, from, to, out float b, out int bt);
+                Scan(m, o - shift, d, Moved(clip, shift), from, to, out float b, out int bt);
                 if (bt >= 0 && b < best) { best = b; bestTri = bt; }
             }
         hit = o + d * best; tri = bestTri; distance = best;
         return bestTri >= 0;
     }
+
+    /// <summary>The section plane as seen from a part that is drawn away from its place.</summary>
+    static Vector4? Moved(Vector4? clip, Vector3 shift) =>
+        clip is Vector4 c ? c with { W = c.W + Vector3.Dot(new Vector3(c.X, c.Y, c.Z), shift) } : null;
 
     static void Scan(Mesh m, Vector3 o, Vector3 d, Vector4? clip, int from, int to, out float best, out int bestTri)
     {

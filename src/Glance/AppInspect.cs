@@ -73,6 +73,7 @@ internal static unsafe partial class App
     {
         if (_mesh == null) return;
         _measure = !_measure;
+        if (_measure) PutTogether();            // an assembly taken apart: distances are those of the assembled model (AppGuide.cs)
         ClearMeasure();
         if (_measure && !_mesh.Analyzed) Toast("Measuring will be ready in a moment");
         else if (_measure && _mesh.TriAdj == null) Toast("This model is too large to measure");
@@ -83,7 +84,7 @@ internal static unsafe partial class App
     {
         if (_mesh == null) return;
         _layFlat = !_layFlat;
-        if (_layFlat) { _measure = false; ClearMeasure(); }
+        if (_layFlat) { PutTogether(); _measure = false; ClearMeasure(); }
         _hover = null; _hoverDirty = _layFlat;
     }
 
@@ -251,7 +252,9 @@ internal static unsafe partial class App
         if (_section == 0 || _mesh == null) return null;
         if (_cmp && _cmpMesh != null) return CompareClip(_mesh);       // comparing: one plane for both models (AppCompare.cs)
         int a = _section - 1;
-        float lo = a == 0 ? _mesh.Min.X : a == 1 ? _mesh.Min.Y : _mesh.Min.Z, hi = a == 0 ? _mesh.Max.X : a == 1 ? _mesh.Max.Y : _mesh.Max.Z;
+        Vector3 min = _mesh.Min, max = _mesh.Max;
+        if (GuideBox(Matrix4x4.Identity, out Vector3 gLo, out Vector3 gHi)) { min = gLo; max = gHi; }        // taken apart: across everything on screen
+        float lo = a == 0 ? min.X : a == 1 ? min.Y : min.Z, hi = a == 0 ? max.X : a == 1 ? max.Y : max.Z;
         float pad = (hi - lo) * 0.002f;
         float p = lo - pad + (hi - lo + 2 * pad) * _sectionPos;
         Vector3 n = a == 0 ? Vector3.UnitX : a == 1 ? Vector3.UnitY : Vector3.UnitZ;
@@ -330,6 +333,7 @@ internal static unsafe partial class App
             _fixUnits = false; Invalidate();
             return true;
         }
+        if (GuideGrab(mx, my)) return true;                 // the build guide's slider (AppGuide.cs)
         foreach (var b in _buttons)
         {
             if (mx < b.X || mx > b.X + b.W || my < b.Y || my > b.Y + b.H) continue;
@@ -347,6 +351,7 @@ internal static unsafe partial class App
                 case 9: TogglePicture(); break;
                 case >= ActCompare and < 60: CompareAction(b.Action); break;
                 case >= ActParts and < 70 or >= ActPartRow: PartsAction(b.Action); break;
+                case >= ActStepNext and < 80: GuideAction(b.Action); break;
                 case >= 100: CycleOption(b.Action - 100); break;
             }
             Invalidate();
@@ -568,6 +573,7 @@ internal static unsafe partial class App
     {
         // Laid flat: the box around the model as it now stands (width, depth, height).
         // Otherwise: the box in the file's own axes.
+        if (_mesh!.PartShift != null && !Focused) return;          // taken apart, there is no one box to draw
         bool custom = _customOrient;
         Vector3 lo = custom ? OwnMin : _mesh!.Min, hi = custom ? OwnMax : _mesh!.Max;
         if (FocusBox(out Vector3 flo, out Vector3 fhi, out _)) { lo = flo; hi = fhi; }        // in focus, the part's box
