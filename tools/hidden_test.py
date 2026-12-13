@@ -1803,6 +1803,70 @@ def guide_tests(exe, S, env, out):
         s.close()
 
 
+def group_tests(exe, S, env, out):
+    """The parts list of a file that groups its parts: headers, hardware counted in one row, and the build steps."""
+    print("== Part 12: groups in the parts list ==")
+    e_, _ = themed_env(env, out, "groups", "theme=dark\nseenHint=1\n")
+    ROW, MARK = 3_000_000, 4_000_000
+    closed = ["> 1 · Base x8 [0]", "> 2 · Top x5 [0]", "flag [0]"]
+
+    def rows(state):
+        return state["partList"].split("|")
+
+    def at(state, kind, row):
+        """Where to click the n-th row that opens: on its name, or on its mark."""
+        found = [(int(k), v) for k, v in spots_of(state, "partItems").items()]
+        wanted = [v for k, v in found if (k >= MARK) == (kind == MARK)]
+        return sorted(wanted, key=lambda v: v[1])[row]
+
+    s = Session(exe, S("groups.glb"), e_, out)
+    try:
+        a = s.shot("groups-open")
+        check("a long list starts as its groups; a wrapper round everything and a group of one are none", rows(a) == closed and a["parts"] == "14", a["partList"])
+        check("fractions and signs in names are drawn, not replaced", a["noGlyph"] == "", a["noGlyph"])
+        press_at(s, at(a, ROW, 0))
+        b = s.shot("groups-base")
+        check("a click opens a group, with the same hardware in one counted row", rows(b) == ["v 1 · Base x8 [0]", "  base [0]", '  > ¼-20 × ¾" screw x4 [0]', "  > ¼ in washer x3 [0]"] + closed[1:], b["partList"])
+        press_at(s, at(b, ROW, 1))
+        c = s.shot("groups-screws")
+        check("and that row opens to its parts", rows(c)[2:7] == ['  v ¼-20 × ¾" screw x4 [0]'] + ["    base screw (%d) [0]" % i for i in (1, 2, 3, 4)], c["partList"])
+        press_at(s, at(c, MARK, 1))
+        c = s.shot("groups-screws-ghost")
+        check("its mark changes all of them, and the group shows that its parts differ", c["partStates"] == "01111000000000" and rows(c)[0] == "v 1 · Base x8 [3]", c["partStates"])
+        press_at(s, at(c, MARK, 0))
+        c = s.shot("groups-mixed")
+        check("a mixed group goes to all shown first", "1" not in c["partStates"] and "2" not in c["partStates"], c["partStates"])
+        press_at(s, at(c, MARK, 0)); press_at(s, at(c, MARK, 0))
+        c = s.shot("groups-hidden")
+        check("then on to see-through and hidden, the whole group together", c["partStates"] == "22222222000000", c["partStates"])
+        s.key(0x74)
+        d = s.shot("groups-reloaded")
+        check("a reload keeps what was open and how it is shown", rows(d) == rows(c) and d["partStates"] == c["partStates"], d["partList"])
+        press_at(s, at(d, MARK, 0))
+        press_at(s, at(d, ROW, 0))
+        d = s.shot("groups-closed")
+        check("another click closes it", rows(d) == closed, d["partList"])
+
+        s.key("N")
+        c = s.shot("groups-step1")
+        check("a build step opens its own group", rows(c)[0].startswith("v 1 · Base") and "> 2 · Top x5 [0]" in rows(c), c["partList"])
+        s.key("N")
+        c = s.shot("groups-step2")
+        check("the next step closes that and opens its own", rows(c)[:2] == ["> 1 · Base x8 [0]", "v 2 · Top x5 [0]"], c["partList"])
+        s.key(0x1B)
+        c = s.shot("groups-after")
+        check("leaving the steps puts the list back as it was", rows(c) == closed, c["partList"])
+    finally:
+        s.close()
+
+    s = Session(exe, S("guide.glb"), e_, out)
+    try:
+        a = s.shot("groups-short")
+        check("a short list starts with its groups open", rows(a) == ["base [0]", "v posts x2 [0]", "  post 1 [0]", "  post 2 [0]", "top [0]", "knob [0]", "> M3 x 10 mm screw x2 [0]"], a["partList"])
+    finally:
+        s.close()
+
+
 def assembly_tests(exe, S, env, out):
     """Assemblies: the parts list, each part stepping through shown, see-through and hidden, focus and back."""
     print("== Part 10: assemblies ==")
@@ -1994,6 +2058,7 @@ def main():
     details_and_reload_tests(exe, S, env, out)
     assembly_tests(exe, S, env, out)
     guide_tests(exe, S, env, out)
+    group_tests(exe, S, env, out)
 
     failed = [r for r in results if not r[1]]
     print("\n%d checks, %d failed" % (len(results), len(failed)))

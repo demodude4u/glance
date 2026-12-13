@@ -470,9 +470,34 @@ def write_glb_guide(path):
                "extras": {"step": 5, "explode": [0, 100, 0], "step_explode": [0, 20, 0], "hardware": "M3 x 10 mm screw"}}])
 
 
+def write_glb_groups(path):
+    """Fourteen parts in groups, as an exporter that writes its collections as nodes does: a wrapper around everything,
+    "1 · Base" (a base, four screws, three washers), "2 · Top" (a top, a knob, three nuts) and a group of one."""
+    def part(name, mesh, at, **extras):
+        nodes.append(dict({"name": name, "mesh": mesh, "translation": at}, **({"extras": extras} if extras else {})))
+        return len(nodes) - 1
+    nodes = []
+    corners = [(0.006, 0.006), (0.054, 0.006), (0.006, 0.034), (0.054, 0.034)]
+    base = [part("base", 0, [0, 0, 0], step=1)]
+    base += [part("base screw (%d)" % (i + 1), 2, [x, 0.008, z], step=1, explode=[0, 30, 0], hardware='¼-20 × ¾" screw') for i, (x, z) in enumerate(corners)]
+    base += [part("washer (%d)" % (i + 1), 3, [x, 0.02, z], step=1, explode=[0, 15, 0], hardware="¼ in washer") for i, (x, z) in enumerate(corners[:3])]
+    top = [part("top", 1, [0, 0, 0], step=2, explode=[0, 60, 0]), part("knob", 4, [0.03, 0.044, 0.02], step=2, explode=[0, 80, 0])]
+    top += [part("top nut (%d)" % (i + 1), 3, [x, 0.044, z], step=2, explode=[0, 70, 0], hardware="¼-20 nut") for i, (x, z) in enumerate(corners[:3])]
+    lone = [part("flag", 4, [0.03, 0.06, 0.02], step=2, explode=[0, 90, 0])]
+    for name, kids in (("1 · Base", base), ("2 · Top", top), ("Flags", lone)):
+        nodes.append({"name": name, "children": kids})
+    nodes.append({"name": "stand", "children": [len(nodes) - 3, len(nodes) - 2, len(nodes) - 1]})
+    save_glb(path,
+             [faceted_box(0, 0, 0, 0.06, 0.02, 0.04), faceted_box(0, 0.04, 0, 0.06, 0.044, 0.04), cylinder(0.002, 0.018),
+              cylinder(0.004, 0.002), cylinder(0.005, 0.01)],
+             [[0.2, 0.22, 0.25, 1], [0.85, 0.85, 0.82, 1], [0.6, 0.62, 0.65, 1], [0.8, 0.7, 0.3, 1], [0.3, 0.6, 0.9, 1]], [""] * 5,
+             {"nodes": [len(nodes) - 1]}, nodes)
+
+
 write_3mf_assembly(os.path.join(out, "assembly.3mf"))
 write_glb_parts(os.path.join(out, "parts.glb"))
 write_glb_guide(os.path.join(out, "guide.glb"))
+write_glb_groups(os.path.join(out, "groups.glb"))
 write_3mf_inch(os.path.join(out, "block-inch.3mf"))
 write_ply_ascii(os.path.join(out, "box-ascii.ply"))
 write_ply_binary(os.path.join(out, "box-binary.ply"))

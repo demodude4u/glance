@@ -188,6 +188,8 @@ internal static unsafe partial class Loaders
             for (int i = nodeCount - 1; i >= 0; i--) if (!child[i]) todo.Push((i, Matrix4x4.Identity, null));
         }
 
+        int[] over = new int[nodeCount];                    // each node's parent
+        Array.Fill(over, -1);
         bool[] seen = new bool[nodeCount];                  // a node belongs to one parent; this also stops loops
         while (todo.Count > 0)
         {
@@ -199,10 +201,15 @@ internal static unsafe partial class Loaders
             if (node["mesh"] != null)
             {
                 Json? mesh = meshes?[node.Int("mesh", -1)];
-                g.Mesh.BeginPart(node["name"]?.Str ?? mesh?["name"]?.Str ?? "", guide);      // each node with a mesh is one part of the assembly
+                g.Mesh.BeginPart(node["name"]?.Str ?? mesh?["name"]?.Str ?? "", guide, index);      // each node with a mesh is one part of the assembly
                 GltfMesh(g, mesh, world);
             }
-            for (int k = (node["children"]?.Count ?? 0) - 1; k >= 0; k--) todo.Push((node["children"]![k]!.AsInt(-1), world, guide));
+            for (int k = (node["children"]?.Count ?? 0) - 1; k >= 0; k--)
+            {
+                int child = node["children"]![k]!.AsInt(-1);
+                if ((uint)child < (uint)nodeCount && !seen[child]) over[child] = index;
+                todo.Push((child, world, guide));
+            }
         }
         if (nodeCount == 0)                                   // meshes with no scene around them
             for (int i = 0; i < (meshes?.Count ?? 0); i++) { g.Mesh.BeginPart(meshes![i]?["name"]?.Str ?? ""); GltfMesh(g, meshes[i], Matrix4x4.Identity); }
@@ -210,12 +217,38 @@ internal static unsafe partial class Loaders
         // glTF is in meters with Y up; Glance works in millimeters.
         Mesh m = g.Mesh.Finish(1000f);
         m.FileUnit = "m"; m.YUp = true;
+        if (m.Parts != null) GltfGroups(m, nodes, over);
         if (m.Parts != null) m.StepText = GltfSteps(scene?["extras"]?["steps"]);
         return m;
     }
 
     static InvalidDataException GltfPacked(string how) =>
         new($"This file is packed with {how} compression, which Glance doesn't read. Export it without compression.");
+
+    /// <summary>
+    /// The group each part is in: the nearest named node above it that is only there to hold others. One that holds
+    /// the whole model is no group, only a wrapper. Until now a part's Group was the number of its own node.
+    /// </summary>
+    static void GltfGroups(Mesh m, Json? nodes, int[] over)
+    {
+        IEnumerable<int> Above(int node) { for (int i = (uint)node < (uint)over.Length ? over[node] : -1; i >= 0; i = over[i]) yield return i; }
+        var holds = new Dictionary<int, int>();
+        foreach (Part p in m.Parts!) foreach (int i in Above(p.Group)) holds[i] = holds.GetValueOrDefault(i) + 1;
+        var names = new List<string>(); var number = new Dictionary<int, int>();
+        foreach (Part p in m.Parts)
+        {
+            int at = -1;
+            foreach (int i in Above(p.Group))
+            {
+                string name = nodes![i]!["name"]?.Str?.Trim() ?? "";
+                if (name.Length == 0 || nodes[i]!["mesh"] != null || holds[i] == m.Parts.Length) continue;
+                if (!number.TryGetValue(i, out at)) { number[i] = at = names.Count; names.Add(name); }
+                break;
+            }
+            p.Group = at;
+        }
+        if (names.Count > 0) m.Groups = names.ToArray();
+    }
 
     const int MaxSteps = 999;
 

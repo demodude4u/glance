@@ -201,6 +201,7 @@ internal static unsafe partial class App
         bool finished = step == 0 && _step > 0;
         _step = step; _apart = step > 0 ? 1 : 0;
         GuideChanged(snap: false, frame: true);
+        ListFollowsStep(_step);                                 // its group open in the parts list (AppPartsList.cs)
         if (finished) Toast("The whole assembly", 1.4f);
     }
 

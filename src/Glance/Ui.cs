@@ -15,7 +15,9 @@ internal sealed class Face
 /// <summary>HUD drawing: rounded rectangles, line segments and GDI-rasterised text in one batched draw call.</summary>
 internal sealed unsafe class Ui
 {
-    const string Chars = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~×·°…²³←→–—ΔØ±";
+    const string Chars = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~×·°…²³←→–—ΔØ±"
+        // What names in a file are written with besides: fractions of an inch, quotes and primes, accented letters.
+        + "¼½¾⅛⅜⅝⅞′″‘’“”•≈µ£€©®§¿¡" + "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿŒœŠšŽž";
     const int Stride = 14;
 
     public Face Body = new(), Medium = new(), Title = new();

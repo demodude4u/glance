@@ -38,6 +38,10 @@ The version number lives in `src\Directory.Build.props`. Each release is tagged 
   their places, with the instruction, the parts and the hardware to take. Pieces that are put together on their own
   first are shown on their own. The parts list and the mouse over a part name its hardware. Sizes and measurements
   stay those of the assembled model.
+- **Groups in the parts list.** Parts that a glTF puts under a named node are one row that opens and closes, parts
+  that are the same hardware are one row with a count, and the dot of either changes everything in it at once. A
+  build step opens its own group.
+- Fractions (¼, ½, ¾, ⅛…), accented letters and typographic quotes in names are drawn instead of shown as "?".
 - `build.ps1 -StepFrom <folder>` uses the STEP reader of an installed Glance instead of building it.
 - Each part of a multi-part file is now analysed on its own, so parts that touch keep their own edges and faces
   when measuring.

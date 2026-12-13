@@ -139,6 +139,7 @@ internal static unsafe partial class App
     static void PartsLoaded(Mesh? old, Mesh m, bool reload)
     {
         _partsScroll = reload ? _partsScroll : 0;
+        ListLoaded(reload);                     // its groups (AppPartsList.cs)
         GuideLoaded(reload);
         if (!reload || old?.Parts == null || m.Parts == null) return;
         var byName = new Dictionary<string, int>();
@@ -214,6 +215,11 @@ internal static unsafe partial class App
             U.Rect(cx - r, cy - r, r * 2, r * 2, r, Fade(ink, 0.25f));
             U.Rect(cx - r, cy - r, r * 2, r * 2, r, ink, 1.2f * s);
         }
+        else if (state == 3)                    // a group whose parts differ: a ring with a small dot
+        {
+            U.Rect(cx - r, cy - r, r * 2, r * 2, r, ink, 1.2f * s);
+            U.Rect(cx - r * 0.42f, cy - r * 0.42f, r * 0.84f, r * 0.84f, r * 0.42f, ink);
+        }
         else
         {
             U.Rect(cx - r, cy - r, r * 2, r * 2, r, Fade(_theme.Dim, 0.55f), 1);
@@ -240,8 +246,16 @@ internal static unsafe partial class App
         if (_guideCard.W > 0 && _guideCard.X + _guideCard.W > x - 8 * s) bottom = MathF.Min(bottom, _guideCard.Y - 10 * s);
         float room = bottom - y - head - foot;
         int fit = Math.Max(1, (int)(room / rowH));
-        int rows = Math.Min(parts.Length, fit);
-        _partsScroll = Math.Clamp(_partsScroll, 0, parts.Length - rows);
+        var list = ListRows();                                              // its groups and counted hardware (AppPartsList.cs)
+        int rows = Math.Min(list.Count, fit);
+        if (_listShow != null)                                              // just opened: all of it in view, or at least its first rows
+        {
+            int at = list.FindIndex(r => r.Item == _listShow), end = at + 1;
+            while (end < list.Count && list[end].Depth > list[at].Depth) end++;
+            if (at >= 0) _partsScroll = Math.Min(Math.Max(_partsScroll, end - rows), at);
+            _listShow = null;
+        }
+        _partsScroll = Math.Clamp(_partsScroll, 0, list.Count - rows);
         float h = head + rows * rowH + foot;
         Card(x, y, w, h, s);
         _partsCard = (x, y, w, h);
@@ -253,27 +267,31 @@ internal static unsafe partial class App
         CloseButton(x + w - pad - 19 * s, y + pad + (U.Medium.Height - 24 * s) / 2, 24 * s, s, ActPartsClose);
 
         float ty = y + head, inner = w - pad * 2 + 12 * s, rx = x + pad - 6 * s;
-        bool scrolls = rows < parts.Length;
+        bool scrolls = rows < list.Count, opens = list.Exists(r => r.Item.Kids != null);
         if (scrolls) inner -= 8 * s;
         for (int r = 0; r < rows; r++)
         {
-            int p = _partsScroll + r;
+            var (item, depth) = list[_partsScroll + r];
+            float into = (opens ? 14 * s : 0) + depth * 16 * s;
+            if (item.Kids != null) { ItemRow(item, rx, into, ty, inner, rowH, s); ty += rowH; continue; }
+            int p = item.Part;
+            bool folded = depth > 0 && !Holder(list, _partsScroll + r).Group;      // its hardware is what the row above says
             int state = st?[p] ?? 0;
             bool away = mesh.PartAway != null && mesh.PartAway[p];              // not there yet in this build step
             bool hot = Over(rx, ty, inner, rowH);
             if (hot) U.Rect(rx, ty + 1 * s, inner, rowH - 2 * s, 7 * s, HotFill);
-            StateMark(rx + 14 * s, ty + rowH / 2, s, away ? 2 : state);
+            StateMark(rx + into + 14 * s, ty + rowH / 2, s, away ? 2 : state);
 
             // On the right: Focus under the mouse, otherwise the state when it is not plainly shown.
             float fw = U.Measure(U.Body, "Focus") + 16 * s, fh = 20 * s, fx = rx + inner - 5 * s - fw, fy = ty + (rowH - fh) / 2;
             string tag = hot ? "" : away ? AwayTag(parts[p].Guide) : state == 0 ? "" : StateNames[state];
             float tagW = hot ? fw + 8 * s : tag.Length > 0 ? U.Measure(U.Body, tag) + 14 * s : 0;
             Vector4 ink = away ? Fade(_theme.Dim, 0.7f) : state == 0 ? _theme.Text : state == 1 ? Fade(_theme.Text, 0.75f) : Fade(_theme.Dim, 0.7f);
-            string name = Fit(U.Body, parts[p].Name, inner - 30 * s - tagW);
-            float nameW = U.Measure(U.Body, name), left = inner - 30 * s - tagW - nameW - 14 * s;
-            U.Text(U.Body, name, rx + 28 * s, ty + (rowH - U.Body.Height) / 2, ink);
-            if (parts[p].Guide is { Hardware.Length: > 0 } guide && left > 50 * s)
-                U.Text(U.Body, Fit(U.Body, guide.Hardware, left), rx + 28 * s + nameW + 10 * s, ty + (rowH - U.Body.Height) / 2, Fade(_theme.Dim, away ? 0.5f : 0.85f));
+            string name = Fit(U.Body, parts[p].Name, inner - into - 30 * s - tagW);
+            float nameW = U.Measure(U.Body, name), left = inner - into - 30 * s - tagW - nameW - 14 * s;
+            U.Text(U.Body, name, rx + into + 28 * s, ty + (rowH - U.Body.Height) / 2, ink);
+            if (!folded && parts[p].Guide is { Hardware.Length: > 0 } guide && left > 50 * s)
+                U.Text(U.Body, Fit(U.Body, guide.Hardware, left), rx + into + 28 * s + nameW + 10 * s, ty + (rowH - U.Body.Height) / 2, Fade(_theme.Dim, away ? 0.5f : 0.85f));
             if (tag.Length > 0) U.Text(U.Body, tag, rx + inner - 8 * s - U.Measure(U.Body, tag), ty + (rowH - U.Body.Height) / 2, Fade(_theme.Dim, 0.8f));
             if (hot)
             {
@@ -290,7 +308,7 @@ internal static unsafe partial class App
         {
             // A thin bar beside the rows: how much of the list is on screen, and where.
             float track = rows * rowH - 8 * s, tx = x + w - 9 * s, top = y + head + 4 * s;
-            float knob = MathF.Max(track * rows / parts.Length, 14 * s), at = top + (track - knob) * _partsScroll / MathF.Max(1, parts.Length - rows);
+            float knob = MathF.Max(track * rows / list.Count, 14 * s), at = top + (track - knob) * _partsScroll / MathF.Max(1, list.Count - rows);
             U.Rect(tx, top, 3 * s, track, 1.5f * s, Fade(_theme.Dim, 0.18f));
             U.Rect(tx, at, 3 * s, knob, 1.5f * s, Fade(_theme.Dim, 0.6f));
         }
@@ -311,9 +329,39 @@ internal static unsafe partial class App
             _buttons.Add((sx, sy, sw, sh, ActShowAll));
         }
         float hintW = w - pad * 2 - (any ? sw + 8 * s : 0);
-        string hint = U.Measure(U.Body, "Click: shown, see-through, hidden") <= hintW ? "Click: shown, see-through, hidden" : "Click a part to change it";
+        string full = opens ? "Dot: show, see through, hide" : "Click: shown, see-through, hidden";
+        string hint = U.Measure(U.Body, full) <= hintW ? full : opens ? "Click a dot to change it" : "Click a part to change it";
         U.Text(U.Body, Fit(U.Body, hint, hintW), x + pad, ty, Fade(_theme.Dim, 0.8f));
         _buttons.Add((x, y, w, h, ActPartsCard));          // a click on the card itself does nothing, rather than turning the model
+    }
+
+    /// <summary>A group, or hardware that is there more than once: opens with a click, and its mark changes all of it.</summary>
+    static void ItemRow(ListItem item, float rx, float into, float ty, float inner, float rowH, float s)
+    {
+        Mesh mesh = _mesh!;
+        int state = ItemState(item);
+        bool open = _listOpen.Contains(item.Key), away = mesh.PartAway != null && Array.TrueForAll(item.Parts, p => mesh.PartAway[p]);
+        float markX = rx + into + 14 * s, markW = 26 * s;
+        bool onMark = Over(markX - markW / 2, ty, markW, rowH);
+        if (Over(rx, ty, inner, rowH)) U.Rect(rx, ty + 1 * s, inner, rowH - 2 * s, 7 * s, HotFill);
+        if (onMark) U.Rect(markX - 10 * s, ty + rowH / 2 - 10 * s, 20 * s, 20 * s, 10 * s, HotFill);
+
+        var c = new Vector2(rx + into - 4 * s, ty + rowH / 2); float k = 3.4f * s;
+        Vector4 ink = away ? Fade(_theme.Dim, 0.7f) : state == 2 ? Fade(_theme.Dim, 0.7f) : state == 1 ? Fade(_theme.Text, 0.75f) : _theme.Text;
+        Vector2 a = open ? new(-k, -k / 2) : new(-k / 2, -k), b = open ? new(0, k / 2) : new(k / 2, 0), d = open ? new(k, -k / 2) : new(-k / 2, k);
+        U.Line(c + a, c + b, 0.8f * s, _theme.Dim); U.Line(c + b, c + d, 0.8f * s, _theme.Dim);
+        StateMark(markX, ty + rowH / 2, s, away ? 2 : state);
+
+        Face face = item.Group ? U.Medium : U.Body;
+        string tag = away ? AwayTag(mesh.Parts![item.Parts[0]].Guide) : state is 1 or 2 ? StateNames[state] : "", count = item.Group ? $"{item.Parts.Length}" : $"× {item.Parts.Length}";
+        float tagW = tag.Length > 0 ? U.Measure(U.Body, tag) + 14 * s : 0, countW = U.Measure(U.Body, count) + 8 * s;
+        string name = Fit(face, item.Name, inner - into - 34 * s - tagW - countW);
+        float x = rx + into + 28 * s, text = ty + (rowH - U.Body.Height) / 2;
+        U.Text(face, name, x, ty + (rowH - face.Height) / 2, ink);
+        U.Text(U.Body, count, x + U.Measure(face, name) + 8 * s, text, Fade(_theme.Dim, away ? 0.6f : 1));
+        if (tag.Length > 0) U.Text(U.Body, tag, rx + inner - 8 * s - U.Measure(U.Body, tag), text, Fade(_theme.Dim, 0.8f));
+        _buttons.Add((markX - markW / 2, ty, markW, rowH, ActItemMark + item.Id));      // ahead of the row, so it is found first
+        _buttons.Add((rx, ty, inner, rowH, ActItemRow + item.Id));
     }
 
     /// <summary>In focus: which part this is, steps to the parts either side, and the way back to the assembly.</summary>
@@ -378,6 +426,8 @@ internal static unsafe partial class App
             case ActFocusBack: EndFocus(); break;
             case ActFocusPrev: StepFocus(-1); break;
             case ActFocusNext: StepFocus(+1); break;
+            case >= ActItemMark: CycleItem(action - ActItemMark); break;
+            case >= ActItemRow: ToggleItem(action - ActItemRow); break;
             case >= ActPartFocus: FocusPart(action - ActPartFocus); break;
             case >= ActPartRow: CyclePart(action - ActPartRow); break;
         }
@@ -396,7 +446,7 @@ internal static unsafe partial class App
     {
         if (!In(_partsCard, mx, my) || Focused || _mesh?.Parts == null) return false;
         _partsScroll -= Math.Sign(notches) * Math.Max(1, (int)MathF.Round(MathF.Abs(notches) * 3));
-        _partsScroll = Math.Clamp(_partsScroll, 0, Math.Max(0, _mesh.Parts.Length - 1));      // PartsCard trims it to what fits
+        _partsScroll = Math.Clamp(_partsScroll, 0, Math.Max(0, _listRows - 1));      // PartsCard trims it to what fits
         Invalidate();
         return true;
     }
@@ -407,10 +457,11 @@ internal static unsafe partial class App
         Mesh? m = _mesh;
         string rows = string.Join(";", _buttons.Where(b => b.Action >= ActPartRow && b.Action < ActPartFocus)
             .Select(b => $"{b.Action - ActPartRow}:{b.X + b.W / 2:0},{b.Y + b.H / 2:0}"));
+        string items = string.Join(";", _buttons.Where(b => b.Action >= ActItemRow).Select(b => $"{b.Action}:{b.X + b.W / 2:0},{b.Y + b.H / 2:0}"));
         return string.Join('\n',
             $"parts={m?.Parts?.Length ?? 0}", $"partNames={(m?.Parts != null ? string.Join("|", m.Parts.Select(p => p.Name)) : "")}",
             $"partStates={(m?.PartState != null ? string.Join("", m.PartState) : "")}", $"partFocus={m?.PartFocus ?? -1}",
             $"partsCard={_partsCard.X:0},{_partsCard.Y:0},{_partsCard.W:0},{_partsCard.H:0}", $"partsList={PartsListOpen}",
-            $"partRows={rows}", $"partsScroll={_partsScroll}", $"partEdgeRuns={(m?.PartEdges != null ? m.PartEdges.Length - 1 : 0)}");
+            $"partRows={rows}", $"partList={ListState()}", $"partItems={items}", $"noGlyph={new string((m?.Parts ?? []).SelectMany(p => p.Name + p.Guide?.Hardware).Concat((m?.Groups ?? []).SelectMany(g => g)).Where(c => !U.Body.Glyphs.ContainsKey(c)).Distinct().ToArray())}", $"partsScroll={_partsScroll}", $"partEdgeRuns={(m?.PartEdges != null ? m.PartEdges.Length - 1 : 0)}");
     }
 }

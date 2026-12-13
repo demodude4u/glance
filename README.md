@@ -147,6 +147,14 @@ away or bring it back; the choice is remembered. A model of one piece has neithe
 - **Back to the assembly** (or **Esc**) returns to the whole model exactly as it was: the same parts shown, see-through
   and hidden, and the same view, even if the part was turned or laid flat meanwhile.
 
+**Groups.** Where a glTF puts parts under a named node that only holds others (a Blender collection exported as a
+node, or an empty they are parented to), the list shows that group as one row with the number of its parts. Parts
+with the same `hardware` text (see Build guides) are one row too, with a count: `M3 x 10 mm screw × 4`. A click on
+such a row opens or closes it; a click on its dot steps everything in it from shown to see-through to hidden. A list
+of up to twelve parts starts with its groups open, a longer one closed. In a build step the groups the step is
+about are open and the others closed, and the list goes back to how it was when you leave the steps. A node around
+the whole model, or around a single part, makes no group.
+
 A part with no name in the file is numbered; parts that share a name are told apart as `pin (1)`, `pin (2)`.
 Opening another file starts with every part shown; saving the same file again (or F5) keeps them as they were.
 While comparing, the list is put away and both models are drawn whole in the overlay. Each part is analysed on its

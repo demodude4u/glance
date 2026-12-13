@@ -45,6 +45,7 @@ internal sealed class Mesh
     public Part[]? Parts;
     public byte[]? PartState;           // per part: 0 shown, 1 see-through, 2 hidden
     public int PartFocus = -1;          // the part shown alone, or -1 for the whole assembly
+    public string[]? Groups;            // the groups the file puts its parts in, by name (Part.Group)
     public string[]? StepText;          // what to do in each build step, when the file says (step 1 first)
     public bool[]? PartAway;            // per part: not fitted yet in the build step on screen (AppGuide.cs), so not there at all
     public Vector3[]? PartShift;        // per part: how far from its place it is drawn now, in file axes and mm; null when nothing is moved
@@ -140,6 +141,7 @@ internal sealed class Part
     public string Name = "";
     public int FirstTri, TriCount, FirstVert, VertCount;
     public PartGuide? Guide;
+    public int Group = -1;              // which of Mesh.Groups it is in, or -1
 }
 
 /// <summary>
@@ -190,15 +192,15 @@ internal sealed class MeshBuilder
     Buf<float> _pos = new(1024), _nrm = new(16);
     Buf<uint> _col = new(16), _idx = new(1024);
     bool _noNormals, _colors;
-    readonly List<(string Name, int Tri, int Vert, PartGuide? Guide)> _parts = new();
+    readonly List<(string Name, int Tri, int Vert, PartGuide? Guide, int Group)> _parts = new();
 
     public int TriCount => _idx.N / 3;
 
     /// <summary>What is added from here on is one named part of an assembly, until the next part begins.</summary>
-    public void BeginPart(string name, PartGuide? guide = null)
+    public void BeginPart(string name, PartGuide? guide = null, int group = -1)
     {
-        if (_parts.Count == 0 && _idx.N > 0) _parts.Add(("", 0, 0, null));          // something came before the first named part
-        _parts.Add((name, TriCount, _pos.N / 3, guide));
+        if (_parts.Count == 0 && _idx.N > 0) _parts.Add(("", 0, 0, null, -1));          // something came before the first named part
+        _parts.Add((name, TriCount, _pos.N / 3, guide, group));
     }
 
     /// <summary>The parts that hold triangles, named; null when there are fewer than two.</summary>
@@ -212,7 +214,7 @@ internal sealed class MeshBuilder
             if (t1 <= t0) continue;
             list.Add(new Part
             {
-                Name = _parts[i].Name.Trim(), FirstTri = t0, TriCount = t1 - t0, Guide = _parts[i].Guide,
+                Name = _parts[i].Name.Trim(), FirstTri = t0, TriCount = t1 - t0, Guide = _parts[i].Guide, Group = _parts[i].Group,
                 FirstVert = perTriangle ? t0 * 3 : v0, VertCount = perTriangle ? (t1 - t0) * 3 : v1 - v0,
             });
         }
